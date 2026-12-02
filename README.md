@@ -28,10 +28,10 @@ todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em d
 | --- | --- |
 | 🔢 **Sala por código** | Clique em **Criar sala**, passe os 4 dígitos, o resto clica em **Entrar na sala**. Só precisa de um nome — sem conta, sem senha. |
 | 🖥️ **Várias telas simultâneas** | Duas, três, cinco pessoas transmitindo ao mesmo tempo. Ninguém precisa “passar a vez”. |
-| 🔲 **Grade ou destaque** | Cada espectador decide sozinho: ver todas as telas em grade ou ampliar uma — sem sair da chamada. |
-| 🎙️ **Chamada de voz** | Microfone independente da transmissão. Ligar/desligar a tela não derruba a conversa. |
-| 🔊 **Som de cada tela no seu controle** | O áudio da tela vai junto, e cada pessoa escolhe **Ouvir tela** ou **Silenciar tela** individualmente. |
-| 💬 **Chat da sala** | Mande links e recados sem sair da call. |
+| 🔲 **Grade ou destaque, estilo Meet** | Todo mundo e todas as telas aparecem numa grade que se ajusta sozinha. Clique em qualquer quadrado para **fixar em destaque**, com os outros numa faixa lateral — cada espectador escolhe o seu. |
+| 🎙️ **Voz e câmera** | Microfone e câmera independentes da transmissão, com anel verde em quem está falando. Ligar/desligar a tela não derruba a conversa. |
+| 🔊 **Som de cada tela no seu controle** | Na grade você ouve todas as telas; ao fixar uma, ouve só ela (como no Discord). Cada tela tem o próprio botão de silenciar. |
+| 💬 **Chat e lista de pessoas** | Painel lateral com bate-papo (com aviso de mensagem nova) e quem está na sala, falando ou transmitindo. |
 | 📱 **Windows, Android e navegador** | Todos entram na mesma sala e todos podem transmitir — inclusive o celular. |
 
 ## 📥 Baixar
@@ -53,8 +53,8 @@ Get-FileHash .\Piik-Grupo-Windows-x64.exe -Algorithm SHA256
 1. **Abra** o site, o EXE ou o APK e digite seu nome.
 2. Um de vocês clica em **Criar sala** e manda o código de 4 dígitos (ou o link de convite).
 3. Os outros digitam o código e clicam em **Entrar na sala**.
-4. **Ligar microfone** para conversar e **Compartilhar tela** para transmitir — cada tela nova aparece na grade de todo mundo.
-5. Clique numa tela para ampliar; **Voltar à grade** quando quiser.
+4. Use a barra de baixo: 🎙️ microfone, 📷 câmera, 🖥️ **Apresentar tela** e 📞 sair. Cada tela nova aparece na grade de todo mundo.
+5. Clique num quadrado para fixar em destaque; clique de novo (ou no 📌) para voltar à grade. 💬 e 👥 abrem o chat e a lista de pessoas.
 
 > 💡 **Dica de áudio:** no seletor do navegador, deixe marcada a opção de compartilhar o áudio.
 > Se o Windows não suportar a captura de som só da janela, o Piik Grupo tenta de novo

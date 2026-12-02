@@ -27,7 +27,7 @@ app.set("trust proxy", Number(TRUST_PROXY_HOPS));
 app.use((request, response, next) => {
   response.set({
     "Content-Security-Policy": `default-src 'self'; connect-src 'self' ${mediaOrigin}; media-src 'self' blob:; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
-    "Permissions-Policy": "microphone=(self), camera=(), display-capture=(self)",
+    "Permissions-Policy": "microphone=(self), camera=(self), display-capture=(self)",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
   });
@@ -60,7 +60,7 @@ async function grant(code, roomName, name) {
   });
   credentials.addGrant({
     room: roomName, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true,
-    canPublishSources: [TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO],
+    canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO],
   });
   return { code, url: LIVEKIT_URL, token: await credentials.toJwt() };
 }
