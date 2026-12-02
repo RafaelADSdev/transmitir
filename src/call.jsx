@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ConnectionState, RoomEvent, Track } from "livekit-client";
 import { Brand, ThemeButton } from "./brand.jsx";
+import { nameColorStyle, Portrait, portraitOf } from "./profile.jsx";
 import {
   useStored, defaultQuality, defaultPlayback, captureConstraints, videoPublishOptions, audioPublishOptions,
   SenderSettings, PlaybackSettings,
@@ -14,6 +15,7 @@ const mediaEvents = [
   RoomEvent.TrackPublished, RoomEvent.TrackUnpublished, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed,
   RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted,
   RoomEvent.AudioPlaybackStatusChanged, RoomEvent.ActiveSpeakersChanged,
+  RoomEvent.ParticipantAttributesChanged,
 ];
 
 const compatibleAudioKey = "piik-grupo:compatible-screen-audio";
@@ -92,7 +94,9 @@ function ChatOverlay({ messages, playback }) {
   if (!live.length) return null;
   return <div className="danmaku" aria-hidden="true" style={{ opacity: playback.overlayOpacity / 100, fontSize: `${18 * playback.overlaySize / 100}px` }}>
     {live.map(message => <span key={message.id} style={{ top: `${8 + (message.id % 6) * 12}%`, animationDuration: `${duration}s`,
-      color: playback.overlayColors ? colorOf(message.identity) : "#fff" }}><b>{message.author}:</b> {message.text}</span>)}
+      color: playback.overlayColors ? colorOf(message.identity) : "#fff" }}>
+      <b className="profile-name" style={playback.overlayColors ? nameColorStyle(message.profile.color) : undefined}>{message.author}:</b> {message.text}
+    </span>)}
   </div>;
 }
 
@@ -115,6 +119,7 @@ function columnsFor(count) {
 function Tile({ tile, local, pinned, small, onPin, screenMuted, onToggleScreenSound, view, onSettings, overlay }) {
   const box = useRef(null);
   const { participant, kind, pub, sound } = tile;
+  const profile = portraitOf(participant);
   const mine = participant === local;
   const showVideo = pub && pub.track && !pub.isMuted;
   const speaking = kind === "person" && participant.isSpeaking;
@@ -126,13 +131,15 @@ function Tile({ tile, local, pinned, small, onPin, screenMuted, onToggleScreenSo
       aria-label={pinned ? `Desafixar ${name}` : `Fixar ${name} em destaque`}>
       {showVideo
         ? <Media track={pub.track} video mirror={mine && kind === "person"} style={videoStyle} />
-        : <span className="avatar" style={{ "--avatar": colorOf(participant.identity) }}>{initialOf(participant)}</span>}
+        : <Portrait iconId={profile.iconId} className="avatar">
+          <span className="avatar" style={{ "--avatar": colorOf(participant.identity) }}>{initialOf(participant)}</span>
+        </Portrait>}
     </button>
     {kind === "screen" && !small && overlay}
     <div className="tile-name" key={tile.key}>
       {kind === "person" && !participant.isMicrophoneEnabled && <span className="tile-muted"><Icon name="micOff" size={14} /></span>}
       {kind === "screen" && <Icon name="screen" size={14} />}
-      <span>{name}{mine ? " (você)" : ""}</span>
+      <span className="profile-name" style={nameColorStyle(profile.color)}>{name}{mine ? " (você)" : ""}</span>
     </div>
     {!small && <div className="tile-actions">
       {kind === "screen" && sound && !mine && <button type="button" className="icon-button" onClick={onToggleScreenSound}
@@ -150,13 +157,15 @@ function Tile({ tile, local, pinned, small, onPin, screenMuted, onToggleScreenSo
   </article>;
 }
 
-function Figure({ participant }) {
-  const color = colorOf(participant.identity);
-  return <svg className="figure" viewBox="0 0 40 44" aria-hidden="true">
-    <circle cx="20" cy="12" r="9" fill={color} />
-    <circle cx="16.6" cy="11.5" r="1.5" fill="#15161b" /><circle cx="23.4" cy="11.5" r="1.5" fill="#15161b" />
-    <path d="M5 44v-7a15 15 0 0 1 30 0v7z" fill={color} />
-  </svg>;
+function Figure({ identity, iconId, className = "figure" }) {
+  const color = colorOf(identity);
+  return <Portrait iconId={iconId} className={className}>
+    <svg className={className} viewBox="0 0 40 44" aria-hidden="true">
+      <circle cx="20" cy="12" r="9" fill={color} />
+      <circle cx="16.6" cy="11.5" r="1.5" fill="#15161b" /><circle cx="23.4" cy="11.5" r="1.5" fill="#15161b" />
+      <path d="M5 44v-7a15 15 0 0 1 30 0v7z" fill={color} />
+    </svg>
+  </Portrait>;
 }
 
 function Sofas({ participants, local }) {
@@ -168,8 +177,9 @@ function Sofas({ participants, local }) {
         {participant === local && <i className="me-marker" aria-hidden="true" />}
         {participant.isSpeaking && <span className="seat-voice" aria-hidden="true"><i /><i /><i /></span>}
         {participant.isScreenShareEnabled && <span className="seat-live" title="Transmitindo"><Icon name="screen" size={12} /></span>}
-        <Figure participant={participant} />
-        <span className="seat-name" title={labelOf(participant)}>{labelOf(participant)}</span>
+        <Figure identity={participant.identity} iconId={portraitOf(participant).iconId} />
+        <span className="seat-name profile-name" title={labelOf(participant)}
+          style={nameColorStyle(portraitOf(participant).color)}>{labelOf(participant)}</span>
         <span className="visually-hidden">
           {participant === local && ", você"}{participant.isSpeaking && ", falando"}{participant.isScreenShareEnabled && ", transmitindo"}
         </span>
@@ -312,7 +322,7 @@ export function Call({ room, code, leave, onReconnect, appearance }) {
 
   function addMessage(participant, text) {
     const entry = { id: ++messageId.current, author: labelOf(participant), identity: participant.identity,
-      mine: participant === room.localParticipant, text, time: new Date() };
+      profile: portraitOf(participant), mine: participant === room.localParticipant, text, time: new Date() };
     setMessages(previous => [...previous.slice(-99), entry]);
   }
 
@@ -453,7 +463,8 @@ export function Call({ room, code, leave, onReconnect, appearance }) {
 
     <main className="room-main">
       <div className="room-title">
-        <div><h1>{title}</h1><p className="muted">{subtitle}</p></div>
+        <div><h1 className="profile-name" style={pinned ? nameColorStyle(portraitOf(pinned.participant).color) : undefined}>{title}</h1>
+          <p className="muted">{subtitle}</p></div>
         {screens.length > 0 && <span className="live-count" key={screens.length}>
           <i aria-hidden="true" />{screens.length === 1 ? "1 tela ao vivo" : `${screens.length} telas ao vivo`}
         </span>}
@@ -504,9 +515,9 @@ export function Call({ room, code, leave, onReconnect, appearance }) {
         <div className="messages" role="log" aria-label="Mensagens da sala">
           {messages.length === 0 && <div className="chat-empty"><Icon name="chat" size={22} /><span>Sinta-se em casa. Diga olá.</span></div>}
           {messages.map(message => <div key={message.id} className="message">
-            <svg className="message-avatar" viewBox="0 0 40 44" aria-hidden="true"><circle cx="20" cy="12" r="9" fill={colorOf(message.identity)} />
-              <path d="M5 44v-7a15 15 0 0 1 30 0v7z" fill={colorOf(message.identity)} /></svg>
-            <div><strong>{message.mine ? `${message.author} (você)` : message.author}</strong>
+            <Figure className="message-avatar" identity={message.identity} iconId={message.profile.iconId} />
+            <div><strong className="profile-name" style={nameColorStyle(message.profile.color)}>
+              {message.mine ? `${message.author} (você)` : message.author}</strong>
               <time>{message.time.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time>
               <p>{message.text}</p></div>
           </div>)}
@@ -520,8 +531,9 @@ export function Call({ room, code, leave, onReconnect, appearance }) {
       </> : <div className="voice">
         <ul className="voice-list">
           {participants.map(participant => <li key={participant.identity} className={participant.isSpeaking ? "speaking" : undefined}>
-            <Figure participant={participant} />
-            <span className="voice-name">{labelOf(participant)}{participant === local ? ", você" : ""}
+            <Figure identity={participant.identity} iconId={portraitOf(participant).iconId} />
+            <span className="voice-name profile-name" style={nameColorStyle(portraitOf(participant).color)}>
+              {labelOf(participant)}{participant === local ? ", você" : ""}
               {participant.isScreenShareEnabled && <small>Transmitindo a tela</small>}</span>
             <Icon name={participant.isMicrophoneEnabled ? "mic" : "micOff"} size={17} />
           </li>)}

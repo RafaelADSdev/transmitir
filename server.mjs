@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
+import { mountAccounts } from "./accounts.mjs";
 
 const {
   HOST = "127.0.0.1",
@@ -13,6 +14,9 @@ const {
   LIVEKIT_API_KEY,
   LIVEKIT_API_SECRET,
   TRUST_PROXY_HOPS = "0",
+  GOOGLE_CLIENT_ID,
+  GOOGLE_CLIENT_SECRET,
+  SOFA_PROFILE_DB = "./data/profiles.sqlite",
 } = process.env;
 
 if (!LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) throw new Error("Configure a chave e o segredo do LiveKit.");
@@ -42,6 +46,10 @@ app.use("/api", express.json({ limit: "2kb" }), (request, response, next) => {
   next();
 });
 
+const participantAttributes = mountAccounts(app, {
+  origin, clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, databaseFile: SOFA_PROFILE_DB,
+});
+
 app.use("/api/rooms", rateLimit({
   windowMs: 60_000,
   limit: 25,
@@ -54,12 +62,12 @@ function nameFrom(body) {
   return typeof body?.name === "string" ? body.name.trim().slice(0, 32) : "";
 }
 
-async function grant(code, roomName, name) {
+async function grant(code, roomName, name, attributes) {
   const credentials = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
-    identity: randomUUID(), name, ttl: "10m",
+    identity: randomUUID(), name, ttl: "10m", attributes,
   });
   credentials.addGrant({
-    room: roomName, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true,
+    room: roomName, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true, canUpdateOwnMetadata: false,
     canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO],
   });
   return { code, url: LIVEKIT_URL, token: await credentials.toJwt() };
@@ -92,7 +100,7 @@ app.post("/api/rooms", async (request, response) => {
   if (!admission) {
     return response.status(503).json({ error: "O Sofá On está cheio. Tente em alguns minutos." });
   }
-  response.status(201).json(await grant(admission.code, admission.roomName, name));
+  response.status(201).json(await grant(admission.code, admission.roomName, name, participantAttributes(request)));
 });
 
 app.post("/api/rooms/join", async (request, response) => {
@@ -105,7 +113,7 @@ app.post("/api/rooms/join", async (request, response) => {
   if (!room) {
     return response.status(404).json({ error: "Sala não encontrada. Confira o código com quem convidou você." });
   }
-  response.json(await grant(code, room.name, name));
+  response.json(await grant(code, room.name, name, participantAttributes(request)));
 });
 
 app.use(express.static(fileURLToPath(new URL("./dist/", import.meta.url)), {
@@ -118,7 +126,7 @@ app.use("/downloads", express.static(fileURLToPath(new URL("./downloads/", impor
   setHeaders(response) { response.setHeader("Content-Disposition", "attachment"); },
 }));
 app.use((error, _request, response, _next) => {
-  if (error.status === 400 || error.status === 413) {
+  if (error.status === 400 || error.status === 413 || error.status === 415) {
     return response.status(error.status).json({ error: "Pedido inválido." });
   }
   console.error("room request failed", error.name);

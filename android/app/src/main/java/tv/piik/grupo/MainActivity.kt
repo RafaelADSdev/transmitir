@@ -8,18 +8,25 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -57,8 +64,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URI
 
 private const val CHAT_TOPIC = "piik-grupo.chat"
 private const val THEME_KEY = "sofa-on.dark"
@@ -96,6 +101,9 @@ private val darkPalette = Palette(
 class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val revealCurve = PathInterpolator(0.2f, 0.75f, 0.25f, 1f)
+    private val api = SofaApi()
+    private val profileIcons = LruCache<String, Bitmap>(24)
+    private var useProfile = true
     private var dark = false
     private val palette get() = if (dark) darkPalette else lightPalette
     private var room: Room? = null
@@ -359,6 +367,83 @@ class MainActivity : ComponentActivity() {
         mode.check(if (joining) joinChoice.id else createChoice.id)
         page.block(form, 24)
         form.reveal(duration = 320, delay = 95)
+        val account = column().apply { visibility = View.GONE }
+        form.block(account, 16)
+        val lobbyPage = page
+        scope.launch {
+            val response = withContext(Dispatchers.IO) { runCatching { api.account() }.getOrNull() }
+            if (response?.optBoolean("googleEnabled") == true && page === lobbyPage && room == null) {
+                renderAccount(account, name, response.optJSONObject("profile"))
+            }
+        }
+    }
+
+    private fun renderAccount(panel: LinearLayout, name: EditText, profile: JSONObject?, notice: String = "") {
+        panel.removeAllViews()
+        panel.visibility = View.VISIBLE
+        if (profile != null) {
+            val display = profile.optString("displayName")
+            if (name.text.isBlank() && display.isNotBlank()) name.setText(display)
+            panel.block(text(if (display.isBlank()) "Perfil conectado" else "Perfil de $display", 15f, bold = true), 0)
+            panel.block(CheckBox(this).apply {
+                text = "Usar meu perfil na sala"
+                setTextColor(palette.text)
+                buttonTintList = ColorStateList.valueOf(palette.accent)
+                isChecked = useProfile
+                minimumHeight = dp(48)
+                setOnCheckedChangeListener { _, checked -> useProfile = checked }
+            })
+            val feedback = text(notice, 13f, palette.muted)
+            lateinit var exit: Button
+            exit = button("Desconectar perfil") {
+                exit.isEnabled = false
+                scope.launch {
+                    val disconnected = withContext(Dispatchers.IO) { runCatching { api.signOut() }.isSuccess }
+                    if (disconnected) renderAccount(panel, name, null, "Perfil desconectado.")
+                    else feedback.text = "Não foi possível desconectar agora."
+                    exit.isEnabled = true
+                }
+            }
+            panel.block(exit)
+            panel.block(feedback, 4)
+            return
+        }
+        val controls = column().apply { visibility = View.GONE }
+        panel.block(button("Conectar perfil Google") {
+            controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            if (controls.visibility == View.VISIBLE) controls.reveal(offset = 4)
+        }, 0)
+        panel.block(controls)
+        controls.block(text("No navegador, entre com Google e gere um código em Conta e dispositivos.", 13f, palette.muted), 2)
+        val feedback = text(notice, 13f, palette.muted)
+        controls.block(button("Abrir Sofá On no navegador") {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.origin))) }
+                .onFailure { feedback.text = "Abra ${api.origin} no navegador." }
+        })
+        val code = input("Código de conexão", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 24)
+        controls.block(code)
+        lateinit var connect: Button
+        connect = button("Conectar") {
+            val value = code.text.toString().trim()
+            if (value.length != 24) {
+                feedback.text = "Cole o código gerado no navegador."
+            } else {
+                connect.isEnabled = false
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) { runCatching { api.connect(value) } }
+                    val connected = result.getOrNull()?.optJSONObject("profile")
+                    if (connected != null) {
+                        useProfile = true
+                        renderAccount(panel, name, connected, "Perfil conectado.")
+                    } else {
+                        feedback.text = "Código inválido, usado ou expirado. Gere outro no navegador."
+                    }
+                    connect.isEnabled = true
+                }
+            }
+        }
+        controls.block(connect)
+        controls.block(feedback, 4)
     }
 
     private fun enter(name: String, code: String?) {
@@ -371,10 +456,11 @@ class MainActivity : ComponentActivity() {
         connecting = true
         status.setTextColor(palette.muted)
         status.text = "Conectando…"
+        val guest = !useProfile
         scope.launch {
             val active = LiveKit.create(applicationContext, RoomOptions(adaptiveStream = true, dynacast = true))
             try {
-                val admission = withContext(Dispatchers.IO) { requestAdmission(name.trim(), code) }
+                val admission = withContext(Dispatchers.IO) { api.admit(name.trim(), code, guest) }
                 active.connect(admission.getString("url"), admission.getString("token"))
                 room = active
                 getPreferences(Context.MODE_PRIVATE).edit().putString("name", name.trim()).apply()
@@ -387,13 +473,13 @@ class MainActivity : ComponentActivity() {
                             }
                             is RoomEvent.DataReceived -> if (event.topic == CHAT_TOPIC &&
                                 event.participant != null && event.data.size <= 1600
-                            ) appendMessage(label(event.participant!!), event.data.decodeToString())
+                            ) appendMessage(event.participant!!, event.data.decodeToString())
                             is RoomEvent.Reconnecting -> status.text = "Reconectando…"
                             is RoomEvent.Reconnected -> { status.text = ""; refresh() }
                             is RoomEvent.ParticipantConnected, is RoomEvent.ParticipantDisconnected,
                             is RoomEvent.TrackPublished, is RoomEvent.TrackUnpublished, is RoomEvent.TrackSubscribed,
                             is RoomEvent.TrackUnsubscribed, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
-                            is RoomEvent.ActiveSpeakersChanged -> refresh()
+                            is RoomEvent.ActiveSpeakersChanged, is RoomEvent.ParticipantAttributesChanged -> refresh()
                             else -> Unit
                         }
                     }
@@ -410,26 +496,6 @@ class MainActivity : ComponentActivity() {
             } finally {
                 connecting = false
             }
-        }
-    }
-
-    private fun requestAdmission(name: String, code: String?): JSONObject {
-        val path = if (code == null) "/api/rooms" else "/api/rooms/join"
-        val connection = URI(BuildConfig.PIIK_SERVER + path).toURL().openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
-            connection.requestMethod = "POST"
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            val payload = JSONObject().put("name", name).put("code", code)
-            connection.outputStream.use { it.write(payload.toString().encodeToByteArray()) }
-            if (connection.responseCode == 404) throw IllegalStateException("Sala não encontrada. Confira o código.")
-            check(connection.responseCode in 200..299)
-            return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -502,10 +568,23 @@ class MainActivity : ComponentActivity() {
 
     private data class Seat(
         val participant: Participant, val name: String, val local: Boolean, val presenting: Boolean, val speaking: Boolean,
+        val color: String?, val icon: String?,
     )
 
+    private fun profileColor(color: String?): Int = when (color) {
+        "azul" -> if (dark) 0xffaac1ff.toInt() else 0xff1949af.toInt()
+        "roxo" -> if (dark) 0xffd2b9ff.toInt() else 0xff6336ac.toInt()
+        "rosa" -> if (dark) 0xffffadc8.toInt() else 0xffa6235c.toInt()
+        "verde" -> if (dark) 0xff83e5bf.toInt() else 0xff086149.toInt()
+        "laranja" -> if (dark) 0xffffd09c.toInt() else 0xff90440d.toInt()
+        else -> palette.text
+    }
+
     private fun renderSofas(participants: List<Participant>, local: Participant) {
-        val seats = participants.map { Seat(it, label(it), it === local, it.isScreenShareEnabled, it.isSpeaking) }
+        val seats = participants.map {
+            Seat(it, label(it), it === local, it.isScreenShareEnabled, it.isSpeaking,
+                it.attributes["sofa.color"], it.attributes["sofa.icon"])
+        }
         val previous = displayedSeats
         if (seats == previous) return
         displayedSeats = seats
@@ -525,13 +604,28 @@ class MainActivity : ComponentActivity() {
                     "Falando".takeIf { seat.speaking },
                 ).joinToString(" · ")
                 val chair = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
-                val avatar = text(seat.name.firstOrNull()?.uppercase() ?: "?", 18f, palette.onAccent, true).apply {
-                    gravity = Gravity.CENTER
+                val avatar = FrameLayout(this).apply {
                     background = surface(palette.accent, 22, outline = palette.speaking.takeIf { seat.speaking })
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    clipToOutline = true
+                }
+                avatar.addView(text(seat.name.firstOrNull()?.uppercase() ?: "?", 18f, palette.onAccent, true).apply {
+                    gravity = Gravity.CENTER
+                }, FrameLayout.LayoutParams(-1, -1))
+                seat.icon?.let { id ->
+                    scope.launch {
+                        val image = profileIcons.get(id) ?: withContext(Dispatchers.IO) { runCatching { api.icon(id) }.getOrNull() }
+                            ?.also { profileIcons.put(id, it) }
+                        if (image != null) {
+                            avatar.addView(ImageView(this@MainActivity).apply {
+                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                setImageBitmap(image)
+                            }, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                        }
+                    }
                 }
                 chair.addView(avatar, LinearLayout.LayoutParams(dp(42), dp(42)))
-                chair.block(text(name, 13f, bold = true).apply { gravity = Gravity.CENTER }, 5)
+                chair.block(text(name, 13f, profileColor(seat.color), true).apply { gravity = Gravity.CENTER }, 5)
                 if (activity.isNotEmpty()) {
                     chair.block(text(activity, 11f, palette.accentText).apply { gravity = Gravity.CENTER }, 2)
                 }
@@ -744,11 +838,17 @@ class MainActivity : ComponentActivity() {
         mixer = null
     }
 
-    private fun appendMessage(author: String, content: String) {
+    private fun appendMessage(participant: Participant, content: String) {
         if (content.isBlank() || content.length > 400) return
         chatLog.removeView(chatEmpty)
         if (chatLog.childCount >= 40) chatLog.removeViewAt(0)
-        val message = text("$author: $content", 14f)
+        val author = label(participant)
+        val message = text("", 14f).apply {
+            text = SpannableString("$author: $content").apply {
+                setSpan(ForegroundColorSpan(profileColor(participant.attributes["sofa.color"])),
+                    0, author.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         chatLog.block(message)
         if (chatLog.isShown) message.reveal(offset = 4, duration = 150)
     }
@@ -761,7 +861,7 @@ class MainActivity : ComponentActivity() {
         scope.launch {
             val sent = active.localParticipant.publishData(text.encodeToByteArray(), topic = CHAT_TOPIC).isSuccess
             if (room === active) {
-                if (sent) { appendMessage(label(active.localParticipant), text); field.text.clear() }
+                if (sent) { appendMessage(active.localParticipant, text); field.text.clear() }
                 else status.text = "Não foi possível enviar a mensagem."
                 field.isEnabled = true
             }

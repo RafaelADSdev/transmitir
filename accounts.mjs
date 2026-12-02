@@ -1,0 +1,319 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { crc32, deflateSync } from "node:zlib";
+import express from "express";
+import { rateLimit } from "express-rate-limit";
+import { OAuth2Client } from "google-auth-library";
+import { iconSize, iconUrl, isNameColor } from "./profile.mjs";
+
+const attemptLifetime = 10 * 60_000;
+const linkLifetime = 5 * 60_000;
+const sessionLifetime = 30 * 24 * 60 * 60_000;
+const iconBytes = iconSize * iconSize * 4;
+const secretPattern = /^[A-Za-z0-9_-]{43}$/;
+const linkPattern = /^[A-Za-z0-9_-]{24}$/;
+const roomCodePattern = /^[1-9]\d{3}$/;
+const sha = value => createHash("sha256").update(value).digest("base64url");
+const secret = () => randomBytes(32).toString("base64url");
+
+function cookieFrom(request, name) {
+  return (request.get("Cookie") || "").split(/;\s*/).find(part => part.startsWith(`${name}=`))?.slice(name.length + 1);
+}
+
+function chunk(type, bytes) {
+  const output = Buffer.alloc(12 + bytes.length);
+  output.writeUInt32BE(bytes.length);
+  output.write(type, 4, 4, "ascii");
+  bytes.copy(output, 8);
+  output.writeUInt32BE(crc32(output.subarray(4, -4)), output.length - 4);
+  return output;
+}
+
+// Accept only fixed-size pixels. Generate the PNG here so no uploaded metadata or file type is served.
+function encodeIcon(pixels) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(iconSize);
+  header.writeUInt32BE(iconSize, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const stride = iconSize * 4;
+  const scanlines = Buffer.alloc(iconSize * (stride + 1));
+  for (let row = 0; row < iconSize; row++) {
+    pixels.copy(scanlines, row * (stride + 1) + 1, row * stride, (row + 1) * stride);
+  }
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(scanlines)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+export function mountAccounts(app, { origin, clientId, clientSecret, databaseFile, oauthClient }) {
+  function disabled() {
+    app.get("/api/account", (_request, response) => response.json({ googleEnabled: false, profile: null }));
+    return () => undefined;
+  }
+  if (!clientId || !clientSecret) return disabled();
+
+  const address = new URL(origin);
+  const secure = address.protocol === "https:";
+  if (!secure && !["localhost", "127.0.0.1", "[::1]"].includes(address.hostname)) return disabled();
+  const prefix = secure ? "__Host-" : "";
+  const sessionCookie = `${prefix}sofa_session`;
+  const attemptCookie = `${prefix}sofa_google`;
+  const cookieOptions = { httpOnly: true, secure, sameSite: "lax", path: "/" };
+  const redirectUri = `${origin}/auth/google/callback`;
+  const google = oauthClient ?? new OAuth2Client({ clientId, clientSecret, redirectUri, transporterOptions: { timeout: 8000 } });
+  let db;
+  try {
+    if (databaseFile !== ":memory:") mkdirSync(dirname(databaseFile), { recursive: true, mode: 0o700 });
+    db = new DatabaseSync(databaseFile);
+    db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA secure_delete = ON;
+    CREATE TABLE IF NOT EXISTS profiles (
+      subject TEXT PRIMARY KEY,
+      displayName TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '',
+      iconId TEXT UNIQUE,
+      icon BLOB
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS sessions (
+      hash TEXT PRIMARY KEY,
+      subject TEXT NOT NULL REFERENCES profiles(subject) ON DELETE CASCADE,
+      expires INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS google_attempts (
+      hash TEXT PRIMARY KEY,
+      verifier TEXT NOT NULL,
+      nonce TEXT NOT NULL,
+      code TEXT,
+      expires INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS app_links (
+      sessionHash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,
+      hash TEXT NOT NULL UNIQUE,
+      expires INTEGER NOT NULL
+    ) STRICT;
+    `);
+  } catch {
+    db?.close();
+    console.warn("Não foi possível abrir o armazenamento de perfis.");
+    return disabled();
+  }
+
+  const activeProfile = db.prepare(`
+    SELECT p.subject, p.displayName, p.color, p.iconId
+    FROM profiles p JOIN sessions s ON p.subject = s.subject WHERE s.hash = ? AND s.expires > ?
+  `);
+  const getProfile = db.prepare("SELECT displayName, color, iconId FROM profiles WHERE subject = ?");
+  const removeSession = db.prepare("DELETE FROM sessions WHERE hash = ?");
+  const saveSession = db.prepare("INSERT INTO sessions(hash, subject, expires) VALUES (?, ?, ?)");
+  const forgetAttempt = db.prepare("DELETE FROM google_attempts WHERE hash = ? RETURNING verifier, nonce, code, expires");
+  const saveAttempt = db.prepare("INSERT INTO google_attempts VALUES (?, ?, ?, ?, ?)");
+  const saveGoogleProfile = db.prepare(`
+    INSERT INTO profiles(subject, displayName) VALUES (?, ?)
+    ON CONFLICT(subject) DO UPDATE SET displayName = excluded.displayName
+  `);
+  const updateColor = db.prepare("UPDATE profiles SET color = ? WHERE subject = ?");
+  const updateIcon = db.prepare("UPDATE profiles SET iconId = ?, icon = ? WHERE subject = ?");
+  const getIcon = db.prepare("SELECT icon FROM profiles WHERE iconId = ?");
+  const removeProfile = db.prepare("DELETE FROM profiles WHERE subject = ?");
+  const saveLink = db.prepare("INSERT OR REPLACE INTO app_links(sessionHash, hash, expires) VALUES (?, ?, ?)");
+  const linkedSubject = db.prepare(`
+    SELECT s.subject FROM app_links a JOIN sessions s ON a.sessionHash = s.hash
+    WHERE a.hash = ? AND a.expires > ? AND s.expires > ?
+  `);
+  const removeLink = db.prepare("DELETE FROM app_links WHERE hash = ?");
+  const cleanup = ["sessions", "google_attempts", "app_links"].map(table => db.prepare(`DELETE FROM ${table} WHERE expires <= ?`));
+  const cleanExpired = () => {
+    try {
+      const now = Date.now();
+      cleanup.forEach(statement => statement.run(now));
+    } catch {
+      console.warn("Não foi possível limpar as sessões expiradas.");
+    }
+  };
+  cleanExpired();
+  setInterval(cleanExpired, attemptLifetime).unref();
+
+  function sessionHash(request) {
+    const value = cookieFrom(request, sessionCookie);
+    return secretPattern.test(value ?? "") ? sha(value) : "";
+  }
+  function profileFor(request) {
+    const hash = sessionHash(request);
+    return hash ? activeProfile.get(hash, Date.now()) : undefined;
+  }
+  function expose(profile) {
+    return profile ? { displayName: profile.displayName, color: profile.color, iconId: profile.iconId } : null;
+  }
+  function claimSession(request, subject) {
+    const value = secret();
+    removeSession.run(sessionHash(request));
+    saveSession.run(sha(value), subject, Date.now() + sessionLifetime);
+    return value;
+  }
+  function setSession(response, value) {
+    response.cookie(sessionCookie, value, { ...cookieOptions, maxAge: sessionLifetime });
+  }
+  function transaction(action) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = action();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  function lobby(response, code, failed = false) {
+    const query = new URLSearchParams();
+    if (code) query.set("sala", code);
+    if (failed) query.set("login", "erro");
+    return response.redirect(303, query.size ? `/?${query}` : "/");
+  }
+
+  const limiter = (limit, windowMs) => rateLimit({
+    limit, windowMs, standardHeaders: "draft-8", legacyHeaders: false,
+    message: { error: "Muitas tentativas. Aguarde alguns minutos e tente de novo." },
+  });
+  app.use("/auth/google", limiter(24, attemptLifetime), (_request, response, next) => {
+    response.set("Cache-Control", "no-store");
+    next();
+  });
+
+  app.get("/auth/google", (request, response) => {
+    const code = typeof request.query.sala === "string" && roomCodePattern.test(request.query.sala) ? request.query.sala : null;
+    if (request.get("Sec-Fetch-Site") === "cross-site") return lobby(response, code, true);
+    const earlier = cookieFrom(request, attemptCookie);
+    if (secretPattern.test(earlier ?? "")) forgetAttempt.get(sha(earlier));
+    const state = secret();
+    const verifier = secret();
+    const nonce = secret();
+    saveAttempt.run(sha(state), verifier, nonce, code, Date.now() + attemptLifetime);
+    response.cookie(attemptCookie, state, { ...cookieOptions, maxAge: attemptLifetime });
+    return response.redirect(google.generateAuthUrl({
+      scope: ["openid", "profile"], redirect_uri: redirectUri, state, nonce,
+      prompt: "select_account", hl: "pt-BR", code_challenge: sha(verifier), code_challenge_method: "S256",
+    }));
+  });
+
+  app.get("/auth/google/callback", async (request, response) => {
+    const { state, code } = request.query;
+    if (typeof state !== "string" || !secretPattern.test(state) || state !== cookieFrom(request, attemptCookie)) {
+      return lobby(response, null, true);
+    }
+    response.clearCookie(attemptCookie, cookieOptions);
+    const attempt = forgetAttempt.get(sha(state));
+    if (!attempt || attempt.expires <= Date.now() || typeof code !== "string" || !code || code.length > 2048) {
+      return lobby(response, attempt?.code, true);
+    }
+    try {
+      const { tokens } = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: redirectUri });
+      if (!tokens.id_token) return lobby(response, attempt.code, true);
+      const ticket = await google.verifyIdToken({ idToken: tokens.id_token, audience: clientId });
+      const account = ticket.getPayload();
+      if (!account || account.nonce !== attempt.nonce || (account.azp && account.azp !== clientId) ||
+          typeof account.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(account.sub)) {
+        return lobby(response, attempt.code, true);
+      }
+      const name = typeof account.name === "string" ? account.name.trim().slice(0, 32) : "";
+      const value = transaction(() => {
+        saveGoogleProfile.run(account.sub, name);
+        return claimSession(request, account.sub);
+      });
+      setSession(response, value);
+      return lobby(response, attempt.code);
+    } catch {
+      console.warn("Falha na autenticação com Google.");
+      return lobby(response, attempt.code, true);
+    }
+  });
+
+  app.use("/api/account", (request, response, next) => {
+    if (request.method !== "GET" && request.method !== "HEAD" && request.get("Origin") !== origin) {
+      return response.status(403).json({ error: "Origem inválida." });
+    }
+    next();
+  }, limiter(60, 60_000));
+  app.get("/api/account", (request, response) => response.json({ googleEnabled: true, profile: expose(profileFor(request)) }));
+
+  function signedIn(request, response, next) {
+    response.locals.profile = profileFor(request);
+    if (!response.locals.profile) return response.status(401).json({ error: "Entre na sua conta para continuar." });
+    next();
+  }
+
+  app.put("/api/account/color", signedIn, (request, response) => {
+    const color = request.body?.color;
+    if (color !== "" && !isNameColor(color)) return response.status(400).json({ error: "Escolha uma cor da lista." });
+    const { subject } = response.locals.profile;
+    updateColor.run(color, subject);
+    return response.json({ profile: getProfile.get(subject) });
+  });
+  app.put("/api/account/icon", signedIn, express.raw({ limit: iconBytes, type: "application/octet-stream", inflate: false }),
+    (request, response) => {
+      if (!Buffer.isBuffer(request.body) || request.body.length !== iconBytes) {
+        return response.status(400).json({ error: "Não foi possível ler esse ícone." });
+      }
+      const { subject } = response.locals.profile;
+      updateIcon.run(randomUUID(), encodeIcon(request.body), subject);
+      return response.json({ profile: getProfile.get(subject) });
+    });
+  app.delete("/api/account/icon", signedIn, (_request, response) => {
+    const { subject } = response.locals.profile;
+    updateIcon.run(null, null, subject);
+    return response.json({ profile: getProfile.get(subject) });
+  });
+  app.get("/api/icons/:id", (request, response) => {
+    const result = iconUrl(request.params.id) && getIcon.get(request.params.id);
+    if (!result) return response.sendStatus(404);
+    response.type("png").send(Buffer.from(result.icon));
+  });
+
+  app.post("/api/account/link", signedIn, (request, response) => {
+    const code = randomBytes(18).toString("base64url");
+    saveLink.run(sessionHash(request), sha(code), Date.now() + linkLifetime);
+    return response.json({ code });
+  });
+  app.post("/api/account/link/claim", limiter(15, attemptLifetime), (request, response) => {
+    const code = request.body?.code;
+    if (typeof code !== "string" || !linkPattern.test(code)) {
+      return response.status(400).json({ error: "Cole o código gerado no navegador." });
+    }
+    const hash = sha(code);
+    const now = Date.now();
+    const linked = transaction(() => {
+      const source = linkedSubject.get(hash, now, now);
+      if (!source) return null;
+      removeLink.run(hash);
+      return { value: claimSession(request, source.subject), profile: getProfile.get(source.subject) };
+    });
+    if (!linked) return response.status(400).json({ error: "Código usado ou expirado. Gere outro no navegador." });
+    setSession(response, linked.value);
+    return response.json({ profile: linked.profile });
+  });
+  app.delete("/api/account/session", (request, response) => {
+    removeSession.run(sessionHash(request));
+    response.clearCookie(sessionCookie, cookieOptions).sendStatus(204);
+  });
+  app.delete("/api/account", signedIn, (_request, response) => {
+    removeProfile.run(response.locals.profile.subject);
+    response.clearCookie(sessionCookie, cookieOptions).sendStatus(204);
+  });
+
+  return request => {
+    if (request.body?.guest === true) return undefined;
+    const profile = profileFor(request);
+    if (!profile) return undefined;
+    return {
+      ...(profile.color ? { "sofa.color": profile.color } : {}),
+      ...(profile.iconId ? { "sofa.icon": profile.iconId } : {}),
+    };
+  };
+}

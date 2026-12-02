@@ -1,4 +1,6 @@
-.env
+.env*
+client_secret*.json
+data
 node_modules
 desktop
 android

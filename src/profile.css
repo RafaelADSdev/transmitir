@@ -1,0 +1,36 @@
+.account-panel { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.account-identity { display: flex; gap: 10px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.account-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; }
+.account-initial { background: var(--accent-soft); color: var(--accent-text); font-weight: 750; }
+.account-check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.account-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.account-details summary { cursor: pointer; color: var(--accent-text); font-size: 13.5px; font-weight: 650; }
+.account-fields { display: grid; gap: 10px; margin-top: 10px; }
+.account-fields input[type="file"] { padding-inline: 8px; font-size: 12px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+button.account-danger { color: var(--danger); }
+.profile-colors { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.profile-colors legend { margin-bottom: 6px; font-size: 13px; font-weight: 650; }
+.profile-colors button { min-height: 36px; padding-inline: 10px; }
+.profile-colors button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.google-sign-in {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid #747775;
+  border-radius: var(--radius);
+  color: #1f1f1f;
+  background: #fff;
+  font: 600 14px/20px "Google Sans", system-ui, sans-serif;
+  text-decoration: none;
+}
+.google-sign-in:hover { background: #f2f2f2; }
+.google-sign-in:not([href]) { opacity: .52; }
+.profile-name { color: var(--profile-light, var(--text)); }
+:root[data-theme="dark"] .profile-name { color: var(--profile-dark, var(--text)); }
+:root .tile-name .profile-name, :root .danmaku .profile-name { color: var(--profile-dark, inherit); }
+.profile-portrait { height: auto; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }

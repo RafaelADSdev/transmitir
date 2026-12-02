@@ -46,7 +46,7 @@ todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em d
 | 🪟 **Windows 10/11 x64** | [`Sofa-On-Windows-x64.exe`](downloads/Sofa-On-Windows-x64.exe) | ~1 MB, usa o WebView2. Se o SmartScreen avisar, clique em **Mais informações → Executar assim mesmo** (o EXE não tem assinatura de código). |
 | 🤖 **Android 10+** | [`Sofa-On-Android.apk`](downloads/Sofa-On-Android.apk) | Transmite a tela do celular com captura nativa. Pode ser instalado por cima do APK anterior do Piik Grupo. |
 
-A versão **0.2.0** renomeia o Piik Grupo para Sofá On. O endereço do Grupo e os links de convite continuam funcionando.
+O endereço do Grupo e os links de convite continuam funcionando. Os instaladores de cada versão também ficam em [Releases](https://github.com/RafaelADSdev/transmitir/releases).
 
 Confira a integridade com [`downloads/SHA256SUMS.txt`](downloads/SHA256SUMS.txt):
 
@@ -69,6 +69,20 @@ Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 
 > 📱 **No Android**, ative **Incluir som do aparelho na voz** para mandar o som do app compartilhado.
 > Funciona quando o app permite captura de áudio (alguns apps de streaming bloqueiam).
+
+## Perfil com Google
+
+Se o login estiver ativado, **Entrar com Google** salva uma cor para o nome e um ícone personalizado. Você edita o perfil na tela de entrada e escolhe se quer usá-lo na sala. O código do convite continua preenchido depois do login.
+
+No EXE e no APK, use **Conectar perfil Google**. Entre pelo navegador, abra **Conta e dispositivos** e gere um código para colar no app. Ele expira em cinco minutos e só pode ser usado uma vez. No Android, a conexão fica na memória enquanto o app estiver aberto; suas preferências ficam salvas na conta.
+
+Para ativar a opção no servidor:
+
+1. Na [Google Auth Platform](https://console.cloud.google.com/auth/clients), configure o app com público externo e crie um cliente OAuth do tipo **Aplicativo da Web**. Cadastre `https://grupo.srv1113578.stayx.cloud/auth/google/callback` como URI de redirecionamento autorizada. A página pública de privacidade fica em `/privacidade.html`.
+2. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no `.env` do servidor. Veja [`.env.example`](.env.example). O segredo fica no servidor.
+3. Recrie apenas `web`: `docker compose -p piik-grupo --env-file .env -f deploy/compose.yaml up -d --build --no-deps web`.
+
+O servidor segue o [fluxo OpenID Connect do Google](https://developers.google.com/identity/openid-connect/openid-connect#server-flow) com `openid profile`. O volume `profiles` guarda os perfis e as sessões. A opção **Excluir perfil**, em **Conta e dispositivos**, apaga cor e ícone e encerra todas as sessões da conta. Sem as credenciais, a entrada por código e como visitante funciona normalmente.
 
 ## 🧠 Como funciona
 
@@ -109,6 +123,7 @@ Requer Node.js 24+.
 
 ```bash
 npm ci
+npm test
 npm run build
 ```
 
@@ -165,7 +180,7 @@ Para distribuir, gere `:app:assembleRelease` e assine o `app-release-unsigned.ap
 <summary><b>Implantação com Docker</b></summary>
 
 `deploy/compose.yaml` sobe a interface (`web`) e o LiveKit (`media`) atrás do Traefik.
-O único segredo é `LIVEKIT_API_SECRET`, num `.env` **fora do repositório**:
+Configure `LIVEKIT_API_SECRET` num `.env` **fora do repositório**. As credenciais Google são opcionais:
 
 ```bash
 echo "LIVEKIT_API_SECRET=$(openssl rand -hex 32)" > .env

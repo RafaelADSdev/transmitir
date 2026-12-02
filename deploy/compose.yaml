@@ -11,8 +11,11 @@ services:
       LIVEKIT_API_KEY: piikgrupo
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Configure LIVEKIT_API_SECRET}
       TRUST_PROXY_HOPS: '1'
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     volumes:
       - ../downloads:/app/downloads:ro
+      - profiles:/app/data
     networks: [group, proxy]
     depends_on: [media]
     mem_limit: 192m
@@ -59,3 +62,6 @@ networks:
   proxy:
     external: true
     name: vercuno-public
+
+volumes:
+  profiles:

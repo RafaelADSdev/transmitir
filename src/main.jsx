@@ -4,8 +4,10 @@ import { Room } from "livekit-client";
 import "@fontsource-variable/geist";
 import "./style.css";
 import "./motion.css";
+import "./profile.css";
 import { Call } from "./call.jsx";
 import { Brand, SofaArt, ThemeButton, useTheme } from "./brand.jsx";
+import { AccountPanel, useAccount } from "./profile.jsx";
 
 function App() {
   const [session, setSession] = useState(null);
@@ -15,7 +17,7 @@ function App() {
     onReconnect={async () => {
       // Leave first, or the server shows the old connection beside the new one until it times out.
       await session.room.disconnect().catch(() => {});
-      setRejoin({ name: session.name, code: session.code });
+      setRejoin({ name: session.name, code: session.code, guest: session.guest });
       setSession(null);
     }} />;
   return <div className="lobby">
@@ -27,7 +29,11 @@ function App() {
 function Lobby({ joined, rejoin }) {
   const [name, setName] = useState(() => {
     if (rejoin) return rejoin.name;
-    try { return localStorage.getItem("piik-grupo.nome") || ""; } catch { return ""; }
+    try {
+      const draft = sessionStorage.getItem("sofa-on.nome-rascunho");
+      sessionStorage.removeItem("sofa-on.nome-rascunho");
+      return draft ?? localStorage.getItem("piik-grupo.nome") ?? "";
+    } catch { return ""; }
   });
   const [code, setCode] = useState(() => {
     const invite = new URLSearchParams(location.search).get("sala");
@@ -37,6 +43,10 @@ function Lobby({ joined, rejoin }) {
   const [mode, setMode] = useState(() => code ? "join" : "create");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [account, setProfile] = useAccount();
+  const [guest, setGuest] = useState(rejoin?.guest ?? false);
+  const profileName = account?.profile?.displayName;
+  useEffect(() => { if (profileName) setName(previous => previous || profileName); }, [profileName]);
 
   async function enter(create) {
     if (pending) return;
@@ -49,7 +59,7 @@ function Lobby({ joined, rejoin }) {
     const room = new Room({ adaptiveStream: true, dynacast: true });
     try {
       const response = await fetch(create ? "/api/rooms" : "/api/rooms/join", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, code }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, code, guest }),
       });
       const admission = await response.json();
       if (!response.ok) {
@@ -58,7 +68,7 @@ function Lobby({ joined, rejoin }) {
       }
       await room.connect(admission.url, admission.token);
       try { localStorage.setItem("piik-grupo.nome", name.trim()); } catch { /* Storage is optional. */ }
-      joined({ room, code: admission.code, name: name.trim() });
+      joined({ room, code: admission.code, name: name.trim(), guest });
     } catch {
       await room.disconnect();
       setError("Não foi possível conectar à sala. Tente novamente.");
@@ -75,38 +85,46 @@ function Lobby({ joined, rejoin }) {
       <p>Reúna a galera, converse e compartilhe várias telas na mesma sala.</p>
       <SofaArt />
     </section>
-    <form className="entry-card" aria-labelledby="entry-title" aria-busy={pending}
-      onSubmit={event => { event.preventDefault(); void enter(mode === "create"); }}>
-      <header>
-        <h2 id="entry-title">Sua próxima chamada</h2>
-        <p className="muted">Entre como visitante, só com seu nome.</p>
-      </header>
-      <fieldset className="entry-modes" disabled={pending}>
-        <legend className="visually-hidden">Como entrar</legend>
-        {[["create", "Criar sala"], ["join", "Entrar com código"]].map(([value, label]) => (
-          <label key={value}>
-            <input type="radio" name="room-mode" value={value} checked={mode === value}
-              onChange={() => { setMode(value); setError(""); }} />
-            <span>{label}</span>
-          </label>
-        ))}
-      </fieldset>
-      <label>Seu nome
-        <input autoComplete="nickname" placeholder="Como quer aparecer?" maxLength={32} value={name}
-          onChange={event => setName(event.target.value)} disabled={pending} />
-      </label>
-      {mode === "join" && <label>Código da sala
-        <input className="join-code" inputMode="numeric" autoComplete="off" maxLength={4}
-          placeholder="1234" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ""))} disabled={pending} />
-      </label>}
-      {error && <p role="alert" className="error">{error}</p>}
-      <button className="primary entry-submit" type="submit" disabled={pending}>
-        {pending ? "Conectando…" : mode === "join" ? "Entrar na sala" : "Criar sala"}
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          {pending ? <path d="M20 12a8 8 0 1 1-8-8" strokeLinecap="round" /> : <path d="M4 12h15m-6-6 6 6-6 6" />}
-        </svg>
-      </button>
-    </form>
+    <div className="entry-card">
+      <form className="entry-form" aria-labelledby="entry-title" aria-busy={pending}
+        onSubmit={event => { event.preventDefault(); void enter(mode === "create"); }}>
+        <header>
+          <h2 id="entry-title">Sua próxima chamada</h2>
+          <p className="muted">{account?.profile && !guest ? "Seu perfil vai aparecer na sala." : "Entre como visitante, só com seu nome."}</p>
+        </header>
+        <fieldset className="entry-modes" disabled={pending}>
+          <legend className="visually-hidden">Como entrar</legend>
+          {[["create", "Criar sala"], ["join", "Entrar com código"]].map(([value, label]) => (
+            <label key={value}>
+              <input type="radio" name="room-mode" value={value} checked={mode === value}
+                onChange={() => { setMode(value); setError(""); }} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+        <label>Seu nome
+          <input autoComplete="nickname" placeholder="Como quer aparecer?" maxLength={32} value={name}
+            onChange={event => setName(event.target.value)} disabled={pending} />
+        </label>
+        {mode === "join" && <label>Código da sala
+          <input className="join-code" inputMode="numeric" autoComplete="off" maxLength={4}
+            placeholder="1234" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ""))} disabled={pending} />
+        </label>}
+        {error && <p role="alert" className="error">{error}</p>}
+        <button className="primary entry-submit" type="submit" disabled={pending}>
+          {pending ? "Conectando…" : mode === "join" ? "Entrar na sala" : "Criar sala"}
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            {pending ? <path d="M20 12a8 8 0 1 1-8-8" strokeLinecap="round" /> : <path d="M4 12h15m-6-6 6 6-6 6" />}
+          </svg>
+        </button>
+      </form>
+      <AccountPanel account={account} setProfile={setProfile} name={name} roomCode={mode === "join" ? code : ""}
+        guest={guest} setGuest={setGuest} roomPending={pending} />
+      <nav className="entry-legal" aria-label="Informações do serviço">
+        <a href="/privacidade.html">Privacidade</a>
+        <a href="/privacidade.html#termos">Termos de uso</a>
+      </nav>
+    </div>
   </main>;
 }
 

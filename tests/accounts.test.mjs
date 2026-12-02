@@ -1,0 +1,153 @@
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import test from "node:test";
+import express from "express";
+import { OAuth2Client } from "google-auth-library";
+import { mountAccounts } from "../accounts.mjs";
+import { iconSize } from "../profile.mjs";
+
+const clientId = "1234-testing.apps.googleusercontent.com";
+const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const publicKey = keys.publicKey.export({ type: "spki", format: "pem" });
+const json = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+async function appFor(context, enabled = true) {
+  const app = express();
+  app.use("/api", express.json({ limit: "2kb" }));
+  const server = app.listen(0, "127.0.0.1");
+  context.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, "listening");
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const oauth = new OAuth2Client(clientId, "example-secret", `${origin}/auth/google/callback`);
+  const claimsByCode = new Map();
+  oauth.getToken = async ({ code, codeVerifier }) => {
+    const { challenge, ...claims } = claimsByCode.get(code);
+    assert.equal(createHash("sha256").update(codeVerifier).digest("base64url"), challenge);
+    const now = Math.floor(Date.now() / 1000);
+    const value = `${json({ alg: "RS256", kid: "test-key" })}.${json({
+      iss: "https://accounts.google.com", aud: clientId, iat: now, exp: now + 3600, ...claims,
+    })}`;
+    return { tokens: { id_token: `${value}.${sign("RSA-SHA256", Buffer.from(value), keys.privateKey).toString("base64url")}` } };
+  };
+  oauth.getFederatedSignonCertsAsync = async () => ({ certs: { "test-key": publicKey } });
+  const attributes = mountAccounts(app, {
+    origin, clientId: enabled ? clientId : "", clientSecret: "example-secret", databaseFile: ":memory:", oauthClient: oauth,
+  });
+  app.post("/api/test-attributes", (request, response) => response.json(attributes(request) ?? null));
+  function request(path, { method = "GET", cookie, body, contentType, from = origin } = {}) {
+    const headers = { Origin: from };
+    if (cookie) headers.Cookie = cookie;
+    if (body !== undefined) headers["Content-Type"] = contentType || "application/json";
+    return fetch(`${origin}${path}`, {
+      method, headers, body: contentType || body === undefined ? body : JSON.stringify(body), redirect: "manual",
+    });
+  }
+  async function start(query = "") {
+    const result = await request(`/auth/google${query}`);
+    assert.equal(result.status, 302);
+    const google = new URL(result.headers.get("Location"));
+    assert.equal(google.origin, "https://accounts.google.com");
+    assert.equal(google.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(google.searchParams.get("scope"), "openid profile");
+    return { cookie: result.headers.getSetCookie()[0].split(";")[0], params: google.searchParams };
+  }
+  async function callback(attempt, { subject = "demo-123", code = subject, ...claims } = {}, cookie = attempt.cookie) {
+    claimsByCode.set(code, {
+      sub: subject, name: "Perfil de teste", nonce: attempt.params.get("nonce"),
+      challenge: attempt.params.get("code_challenge"), ...claims,
+    });
+    return request(`/auth/google/callback?${new URLSearchParams({ code, state: attempt.params.get("state") })}`, { cookie });
+  }
+  return { request, start, callback };
+}
+
+function getSession(response) {
+  const header = response.headers.getSetCookie().find(value => value.startsWith("sofa_session="));
+  assert.match(header, /;\s*HttpOnly/i);
+  assert.match(header, /;\s*SameSite=Lax/i);
+  return header.split(";")[0];
+}
+
+test("Google disabled leaves visitor admissions available without opening a database", async context => {
+  const { request } = await appFor(context, false);
+  assert.deepEqual(await (await request("/api/account")).json(), { googleEnabled: false, profile: null });
+  assert.equal(await (await request("/api/test-attributes", { method: "POST" })).json(), null);
+});
+
+test("OAuth requires the originating cookie, single-use state, a verified audience and the matching nonce", async context => {
+  const { request, start, callback } = await appFor(context);
+  const attempt = await start("?sala=4321");
+  assert.equal((await callback(attempt, {}, "")).headers.get("Location"), "/?login=erro");
+  const accepted = await callback(attempt);
+  assert.equal(accepted.headers.get("Location"), "/?sala=4321");
+  const cookie = getSession(accepted);
+  const replay = await callback(attempt);
+  assert.equal(replay.headers.get("Location"), "/?login=erro");
+  assert.ok(!replay.headers.getSetCookie().some(value => value.startsWith("sofa_session=")));
+  assert.deepEqual((await (await request("/api/account", { cookie })).json()).profile,
+    { displayName: "Perfil de teste", color: "", iconId: null });
+  assert.equal((await callback(await start(), { nonce: "wrong" })).headers.get("Location"), "/?login=erro");
+  assert.equal((await callback(await start(), { aud: "wrong" })).headers.get("Location"), "/?login=erro");
+  const untrusted = await start("?sala=https://other.invalid");
+  assert.equal((await callback(untrusted)).headers.get("Location"), "/");
+});
+
+test("profile updates are authorized and the Windows link is private and single-use", async context => {
+  const { request, start, callback } = await appFor(context);
+  const cookie = getSession(await callback(await start()));
+  const bogusColor = { method: "PUT", body: { color: "pink" }, cookie };
+  assert.equal((await request("/api/account/color", { ...bogusColor, cookie: "" })).status, 401);
+  assert.equal((await request("/api/account/color", { ...bogusColor, from: "https://other.invalid" })).status, 403);
+  assert.equal((await request("/api/account/color", bogusColor)).status, 400);
+  assert.equal((await request("/api/account/color", { ...bogusColor, body: { color: "roxo" } })).status, 200);
+  assert.equal((await request("/api/account/icon", {
+    method: "PUT", cookie, body: Buffer.alloc(15), contentType: "application/octet-stream",
+  })).status, 400);
+  const result = await request("/api/account/icon", {
+    method: "PUT", cookie, body: Buffer.alloc(iconSize * iconSize * 4, 255), contentType: "application/octet-stream",
+  });
+  assert.equal(result.status, 200);
+  const { profile } = await result.json();
+  const icon = await request(`/api/icons/${profile.iconId}`);
+  assert.equal(icon.headers.get("Content-Type"), "image/png");
+  assert.equal(Buffer.from(await icon.arrayBuffer()).readUInt32BE(16), iconSize);
+  assert.deepEqual(await (await request("/api/test-attributes", { method: "POST", cookie })).json(),
+    { "sofa.color": "roxo", "sofa.icon": profile.iconId });
+  assert.equal(await (await request("/api/test-attributes", { method: "POST", cookie, body: { guest: true } })).json(), null);
+  assert.equal(await (await request("/api/test-attributes", {
+    method: "POST", body: { attributes: { "sofa.color": "roxo" } },
+  })).json(), null);
+
+  const { code } = await (await request("/api/account/link", { method: "POST", cookie })).json();
+  const attempts = await Promise.all([
+    request("/api/account/link/claim", { method: "POST", body: { code } }),
+    request("/api/account/link/claim", { method: "POST", body: { code } }),
+  ]);
+  assert.deepEqual(attempts.map(item => item.status).sort(), [200, 400]);
+  const appCookie = getSession(attempts.find(item => item.ok));
+  assert.deepEqual((await (await request("/api/account", { cookie: appCookie })).json()).profile, profile);
+  const otherCookie = getSession(await callback(await start(), { subject: "other-account" }));
+  assert.equal((await (await request("/api/account", { cookie: otherCookie })).json()).profile.iconId, null);
+  assert.equal((await request("/api/account/session", { method: "DELETE", cookie: appCookie })).status, 204);
+  assert.equal((await (await request("/api/account", { cookie: appCookie })).json()).profile, null);
+  const secondSession = getSession(await callback(await start()));
+  assert.equal((await request("/api/account", { method: "DELETE", cookie })).status, 204);
+  assert.equal((await (await request("/api/account", { cookie: secondSession })).json()).profile, null);
+  assert.ok((await (await request("/api/account", { cookie: otherCookie })).json()).profile);
+  assert.equal((await request(`/api/icons/${profile.iconId}`)).status, 404);
+});
+
+test("expired Google attempts and device codes cannot start a session", async context => {
+  const { request, start, callback } = await appFor(context);
+  let now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  const attempt = await start("?sala=4321");
+  const cookie = getSession(await callback(await start()));
+  const { code } = await (await request("/api/account/link", { method: "POST", cookie })).json();
+  now += 11 * 60_000;
+  assert.equal((await callback(attempt)).headers.get("Location"), "/?sala=4321&login=erro");
+  assert.equal((await request("/api/account/link/claim", { method: "POST", body: { code } })).status, 400);
+  now += 31 * 24 * 60 * 60_000;
+  assert.equal((await (await request("/api/account", { cookie })).json()).profile, null);
+});
