@@ -1,0 +1,198 @@
+<div align="center">
+
+# 📺 Piik Grupo
+
+**Várias telas ao mesmo tempo, chamada de voz e chat — tudo numa sala com código de 4 dígitos.**
+
+Assistir junto, jogar junto, revisar código junto. Cada um transmite a própria tela,
+todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em destaque.
+
+[![Abrir no navegador](https://img.shields.io/badge/Abrir_no_navegador-grupo.srv1113578.stayx.cloud-5b5bd6?style=for-the-badge&logo=googlechrome&logoColor=white)](https://grupo.srv1113578.stayx.cloud/)
+
+[![Windows](https://img.shields.io/badge/Windows_x64-Baixar_EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Piik-Grupo-Windows-x64.exe)
+[![Android](https://img.shields.io/badge/Android_10+-Baixar_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Piik-Grupo-Android.apk)
+
+![React](https://img.shields.io/badge/React_19-20232a?logo=react&logoColor=61DAFB)
+![LiveKit](https://img.shields.io/badge/LiveKit-WebRTC-ff5a1f)
+![Rust](https://img.shields.io/badge/Rust-WebView2-000?logo=rust)
+![Kotlin](https://img.shields.io/badge/Kotlin-MediaProjection-7F52FF?logo=kotlin&logoColor=white)
+![Node](https://img.shields.io/badge/Node.js_24-339933?logo=nodedotjs&logoColor=white)
+
+</div>
+
+---
+
+## ✨ O que ele faz
+
+| | |
+| --- | --- |
+| 🔢 **Sala por código** | Clique em **Criar sala**, passe os 4 dígitos, o resto clica em **Entrar na sala**. Só precisa de um nome — sem conta, sem senha. |
+| 🖥️ **Várias telas simultâneas** | Duas, três, cinco pessoas transmitindo ao mesmo tempo. Ninguém precisa “passar a vez”. |
+| 🔲 **Grade ou destaque** | Cada espectador decide sozinho: ver todas as telas em grade ou ampliar uma — sem sair da chamada. |
+| 🎙️ **Chamada de voz** | Microfone independente da transmissão. Ligar/desligar a tela não derruba a conversa. |
+| 🔊 **Som de cada tela no seu controle** | O áudio da tela vai junto, e cada pessoa escolhe **Ouvir tela** ou **Silenciar tela** individualmente. |
+| 💬 **Chat da sala** | Mande links e recados sem sair da call. |
+| 📱 **Windows, Android e navegador** | Todos entram na mesma sala e todos podem transmitir — inclusive o celular. |
+
+## 📥 Baixar
+
+| Plataforma | Arquivo | Observação |
+| --- | --- | --- |
+| 🌐 **Navegador** | [grupo.srv1113578.stayx.cloud](https://grupo.srv1113578.stayx.cloud/) | Chrome, Edge ou Opera no PC. Nada para instalar. |
+| 🪟 **Windows 10/11 x64** | [`Piik-Grupo-Windows-x64.exe`](downloads/Piik-Grupo-Windows-x64.exe) | ~1 MB, usa o WebView2 que já vem no Windows. Se o SmartScreen avisar, clique em **Mais informações → Executar assim mesmo** (o EXE não tem assinatura de código paga). |
+| 🤖 **Android 10+** | [`Piik-Grupo-Android.apk`](downloads/Piik-Grupo-Android.apk) | Permita **instalar apps de fontes desconhecidas**. Transmite a tela do celular com captura nativa. |
+
+Confira a integridade com [`downloads/SHA256SUMS.txt`](downloads/SHA256SUMS.txt):
+
+```powershell
+Get-FileHash .\Piik-Grupo-Windows-x64.exe -Algorithm SHA256
+```
+
+## 🚀 Como usar em 30 segundos
+
+1. **Abra** o site, o EXE ou o APK e digite seu nome.
+2. Um de vocês clica em **Criar sala** e manda o código de 4 dígitos (ou o link de convite).
+3. Os outros digitam o código e clicam em **Entrar na sala**.
+4. **Ligar microfone** para conversar e **Compartilhar tela** para transmitir — cada tela nova aparece na grade de todo mundo.
+5. Clique numa tela para ampliar; **Voltar à grade** quando quiser.
+
+> 💡 **Dica de áudio:** no seletor do navegador, deixe marcada a opção de compartilhar o áudio.
+> Se o Windows não suportar a captura de som só da janela, o Piik Grupo tenta de novo
+> automaticamente com o som do sistema — o seletor pode abrir uma segunda vez; é só escolher a tela de novo.
+> Use fone de ouvido para a voz da chamada não vazar no áudio da transmissão.
+
+> 📱 **No Android**, ative **Incluir som do aparelho na voz** para mandar o som do app compartilhado.
+> Funciona quando o app permite captura de áudio (alguns apps de streaming bloqueiam).
+
+## 🧠 Como funciona
+
+```mermaid
+flowchart LR
+    subgraph Clientes
+        W[🪟 EXE<br/>Rust + WebView2]
+        B[🌐 Navegador<br/>React]
+        A[🤖 APK<br/>Kotlin + LiveKit SDK]
+    end
+    S[🟢 server.mjs<br/>Express<br/>salas e tokens]
+    L[(📡 LiveKit SFU<br/>áudio, vídeo e dados)]
+
+    W -- carrega a interface --> S
+    B -- cria/entra na sala --> S
+    A -- cria/entra na sala --> S
+    S -- token de curta duração --> B
+    W <-- WebRTC --> L
+    B <-- WebRTC --> L
+    A <-- WebRTC --> L
+```
+
+- **`server.mjs`** cria salas com código de 4 dígitos, emite tokens LiveKit de curta duração
+  e limita requisições. Cada sala de mídia tem um ID próprio, então um token antigo não entra
+  numa chamada futura que reutilize o mesmo código.
+- **LiveKit** (SFU) distribui todas as telas, vozes e o chat. Cada um envia sua tela uma vez
+  só e o servidor repassa — por isso várias transmissões cabem na mesma sala.
+- **EXE** é uma janela nativa leve (Wry/Tao) que abre a interface web: atualizar o site já
+  atualiza o app de Windows.
+- **APK** usa o SDK LiveKit para Android com `MediaProjection` para capturar a tela do celular.
+
+## 🛠️ Rodar e compilar
+
+<details>
+<summary><b>Servidor + interface web</b></summary>
+
+Requer Node.js 24+.
+
+```bash
+npm ci
+npm run build
+```
+
+Para testar localmente, suba um LiveKit de desenvolvimento:
+
+```bash
+livekit-server --dev --bind 127.0.0.1
+```
+
+Em outro terminal (credenciais de **teste** do modo dev):
+
+```bash
+LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret npm start
+```
+
+Abra `http://localhost:8093`.
+</details>
+
+<details>
+<summary><b>Windows (EXE)</b></summary>
+
+Requer Rust e o Windows SDK.
+
+```powershell
+cargo build --release --locked --manifest-path desktop/Cargo.toml
+```
+
+Por padrão o app abre `https://grupo.srv1113578.stayx.cloud/`. Para outro servidor:
+
+```powershell
+piik-grupo.exe --server http://localhost:8093
+```
+</details>
+
+<details>
+<summary><b>Android (APK)</b></summary>
+
+Requer JDK 17+ compatível com Gradle 9.3.1 e Android SDK 36.
+
+```bash
+gradle -p android :app:assembleDebug
+# saída: android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Para apontar para outro servidor HTTPS: `-PpiikServer=https://seu-servidor/`.
+No Windows, copie `android/` para um caminho sem acentos se o Gradle reclamar.
+
+Para distribuir, gere `:app:assembleRelease` e assine o `app-release-unsigned.apk` com
+`apksigner`. **Use sempre a mesma chave de lançamento**, senão o Android recusa a atualização.
+</details>
+
+<details>
+<summary><b>Implantação com Docker</b></summary>
+
+`deploy/compose.yaml` sobe a interface (`web`) e o LiveKit (`media`) atrás do Traefik.
+O único segredo é `LIVEKIT_API_SECRET`, num `.env` **fora do repositório**:
+
+```bash
+echo "LIVEKIT_API_SECRET=$(openssl rand -hex 32)" > .env
+docker compose -p piik-grupo --env-file .env -f deploy/compose.yaml up -d --build
+```
+
+Ajuste o domínio, o IP público e as portas `7991/tcp` e `7992/udp` para o seu servidor.
+</details>
+
+## 📁 Estrutura
+
+```
+├── src/              Interface React (navegador e EXE)
+├── server.mjs        API de salas e tokens (Express + livekit-server-sdk)
+├── desktop/          App Windows em Rust (Wry/Tao + WebView2)
+├── android/          App Android em Kotlin (LiveKit SDK + MediaProjection)
+├── deploy/           Docker Compose e configuração do LiveKit
+└── downloads/        EXE e APK prontos + SHA256SUMS.txt
+```
+
+## ❓ Problemas comuns
+
+| Sintoma | O que fazer |
+| --- | --- |
+| “Não é possível ler a fonte selecionada” | O app já refaz o pedido com o som do sistema; escolha a tela de novo. Se continuar, desmarque o áudio no seletor ou feche apps que estejam usando o dispositivo de som. |
+| Imagem chega, mas sem som | Confira se marcou o áudio no seletor. Em janela, marque “compartilhar áudio do sistema”. |
+| Eco na chamada | Use fone de ouvido; a voz da chamada pode ser recapturada pelo som do sistema. |
+| Android não instala | Habilite fontes desconhecidas. Se já tinha uma versão de outra assinatura, desinstale antes. |
+| SmartScreen bloqueou o EXE | **Mais informações → Executar assim mesmo**. |
+
+---
+
+<div align="center">
+
+Feito com ☕ por [@RafaelADSdev](https://github.com/RafaelADSdev)
+
+</div>

@@ -1,0 +1,52 @@
+services:
+  web:
+    build: ..
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8093'
+      APP_URL: https://grupo.srv1113578.stayx.cloud
+      LIVEKIT_URL: wss://grupo.srv1113578.stayx.cloud
+      LIVEKIT_API_URL: http://media:7880
+      LIVEKIT_API_KEY: piikgrupo
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Configure LIVEKIT_API_SECRET}
+      TRUST_PROXY_HOPS: '1'
+    volumes:
+      - ../downloads:/app/downloads:ro
+    networks: [group, proxy]
+    depends_on: [media]
+    mem_limit: 192m
+    labels:
+      traefik.enable: 'true'
+      traefik.docker.network: vercuno-public
+      traefik.http.routers.piik-grupo.rule: 'Host(`grupo.srv1113578.stayx.cloud`)'
+      traefik.http.routers.piik-grupo.entrypoints: websecure
+      traefik.http.routers.piik-grupo.tls.certresolver: le
+      traefik.http.services.piik-grupo.loadbalancer.server.port: '8093'
+
+  media:
+    image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
+    command: ['--config', '/etc/livekit.yaml', '--node-ip', '192.102.140.170']
+    environment:
+      LIVEKIT_KEYS: 'piikgrupo: ${LIVEKIT_API_SECRET:?Configure LIVEKIT_API_SECRET}'
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - '192.102.140.170:7991:7991/tcp'
+      - '192.102.140.170:7992:7992/udp'
+    networks: [group, proxy]
+    mem_limit: 384m
+    labels:
+      traefik.enable: 'true'
+      traefik.docker.network: vercuno-public
+      traefik.http.routers.piik-grupo-rtc.rule: 'Host(`grupo.srv1113578.stayx.cloud`) && (Path(`/rtc`) || PathPrefix(`/rtc/`))'
+      traefik.http.routers.piik-grupo-rtc.entrypoints: websecure
+      traefik.http.routers.piik-grupo-rtc.tls.certresolver: le
+      traefik.http.services.piik-grupo-rtc.loadbalancer.server.port: '7880'
+
+networks:
+  group:
+  proxy:
+    external: true
+    name: vercuno-public

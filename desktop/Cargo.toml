@@ -1,0 +1,11 @@
+[package]
+name = "piik-grupo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tao = "0.38.0"
+url = "2.5.8"
+wry = "0.58.2"
+windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }

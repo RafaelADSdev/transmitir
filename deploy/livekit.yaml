@@ -1,0 +1,9 @@
+port: 7880
+room:
+  auto_create: false
+rtc:
+  tcp_port: 7991
+  udp_port: 7992
+  use_external_ip: false
+logging:
+  level: warn

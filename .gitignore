@@ -1,0 +1,8 @@
+/node_modules/
+/dist/
+/.env
+/desktop/target/
+/android/.gradle/
+/android/local.properties
+/android/**/build/
+/artifacts/
