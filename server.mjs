@@ -90,7 +90,7 @@ app.post("/api/rooms", async (request, response) => {
   if (!name) return response.status(400).json({ error: "Digite seu nome para criar a sala." });
   const admission = await allocateRoom();
   if (!admission) {
-    return response.status(503).json({ error: "O Piik está cheio. Tente em alguns minutos." });
+    return response.status(503).json({ error: "O Sofá On está cheio. Tente em alguns minutos." });
   }
   response.status(201).json(await grant(admission.code, admission.roomName, name));
 });
@@ -124,4 +124,4 @@ app.use((error, _request, response, _next) => {
   console.error("room request failed", error.name);
   return response.status(503).json({ error: "Não foi possível conectar agora. Tente novamente." });
 });
-app.listen(Number(PORT), HOST, () => console.log(`Piik Grupo: ${APP_URL}`));
+app.listen(Number(PORT), HOST, () => console.log(`Sofá On: ${APP_URL}`));

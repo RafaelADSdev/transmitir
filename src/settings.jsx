@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 export function useStored(key, initial) {
   const [value, setValue] = useState(() => {
@@ -115,15 +115,22 @@ function Slider({ label, value, onChange, min = 0, max = 200 }) {
 }
 
 export function PlaybackSettings({ name, view, setView, playback, setPlayback, onReconnect, close }) {
+  const dialog = useRef(null);
   useEffect(() => {
-    const key = event => { if (event.key === "Escape") close(); };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [close]);
-  return <div className="dialog-backdrop" onClick={event => { if (event.target === event.currentTarget) close(); }}>
-    <section className="playback-settings" role="dialog" aria-modal="true" aria-label="Configurações de reprodução">
+    const element = dialog.current;
+    element.showModal();
+    return () => { if (element.open) element.close(); };
+  }, []);
+  return <dialog className="playback-settings" ref={dialog} aria-label="Configurações de reprodução" onClose={close}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+        event.currentTarget.close();
+      }
+    }}>
       <header><h2>Configurações de reprodução</h2>
-        <button type="button" className="icon-button" aria-label="Fechar" onClick={close}>✕</button></header>
+        <button type="button" className="icon-button" aria-label="Fechar" onClick={() => dialog.current.close()}>✕</button></header>
       <div className="settings-grid">
         <div>
           <h3>Opções de visualização</h3>
@@ -152,7 +159,7 @@ export function PlaybackSettings({ name, view, setView, playback, setPlayback, o
         </div>
         <div>
           <h3>Conexão</h3>
-          <p className="muted">No Piik Grupo todas as telas e vozes passam pelo servidor de mídia, que adapta a qualidade para cada pessoa automaticamente.</p>
+          <p className="muted">O servidor de mídia adapta a qualidade para cada pessoa automaticamente.</p>
           <button type="button" className="plain" onClick={() => { close(); onReconnect(); }}>Reconectar</button>
         </div>
       </div>
@@ -160,6 +167,5 @@ export function PlaybackSettings({ name, view, setView, playback, setPlayback, o
         <summary>Falta o áudio do jogo?</summary>
         <p>Quem transmite precisa deixar marcada a opção de compartilhar o áudio no seletor do navegador. Em <b>Janela</b>, marque também o áudio do sistema se aparecer. Confira se a tela não está silenciada no ícone de som dela e se o volume do seu navegador está ligado.</p>
       </details>
-    </section>
-  </div>;
+  </dialog>;
 }

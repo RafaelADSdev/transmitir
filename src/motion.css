@@ -1,0 +1,113 @@
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --motion-out: cubic-bezier(.2, .75, .25, 1);
+    --motion-settle: cubic-bezier(.22, .88, .32, 1.18);
+    --motion-drift: cubic-bezier(.45, 0, .55, 1);
+  }
+
+  button:not(.tile-surface) {
+    transition: background-color 140ms, border-color 140ms, scale 150ms var(--motion-out);
+  }
+  button:active:not(.tile-surface, :disabled, :focus-visible) { scale: .97; }
+  .theme-button svg, .code-box[data-copied] svg { animation: icon-in 220ms var(--motion-settle) backwards; }
+  .entry-submit svg { transition: translate 160ms var(--motion-out); }
+  .entry-submit:hover:not(:disabled) svg { translate: 3px 0; }
+  .entry-card[aria-busy="true"] .entry-submit svg { animation: connecting 850ms linear infinite; }
+  .actions button[aria-busy="true"] svg { animation: status-in 300ms var(--motion-out) backwards; }
+
+  .lobby-intro h1 { animation: reveal 390ms var(--motion-out) backwards; }
+  .lobby-intro p { animation: reveal 380ms var(--motion-out) 75ms backwards; }
+  .lobby-art { animation: reveal 430ms var(--motion-out) 120ms backwards; }
+  .entry-card { animation: reveal 400ms var(--motion-out) 140ms backwards; }
+  .entry-card:focus-within { animation: none; }
+  .art-sofa {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: sofa-settle 680ms var(--motion-out) 130ms backwards;
+  }
+  .art-screen {
+    --float-y: -13px;
+    animation: screen-drift 4.1s var(--motion-drift) 320ms;
+  }
+  .art-screen + .art-screen { --float-y: 10px; animation-delay: 650ms; }
+  .art-spark { animation: light-on 500ms var(--motion-out) 390ms backwards; }
+  .join-code { animation: reveal 180ms var(--motion-out) backwards; }
+
+  @supports selector(:has(*)) {
+    :is(.entry-modes, .segmented) { position: relative; isolation: isolate; }
+    :is(.entry-modes, .segmented)::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 4px auto 4px 4px;
+      width: calc(50% - 6px);
+      box-sizing: border-box;
+      border: 1px solid var(--line);
+      border-radius: calc(var(--radius) - 3px);
+      background: var(--surface);
+      pointer-events: none;
+      transition: translate 210ms var(--motion-out);
+    }
+    .entry-modes:has(input[value="join"]:checked)::before,
+    .segmented:has(button:last-child[aria-selected="true"])::before { translate: calc(100% + 4px) 0; }
+    .entry-modes input:checked + span, .segmented button[aria-selected="true"] {
+      border-color: transparent;
+      background: transparent;
+    }
+    :is(.entry-modes, .segmented):has(:focus-visible)::before { transition: none; }
+  }
+
+  .room-title, .stage-empty { animation: reveal 260ms var(--motion-out) backwards; }
+  .empty-icon svg { animation: screen-drift 2.8s var(--motion-drift) 150ms; --float-y: -4px; }
+  .live-count, .badge, .seat-live, .presenting, .conversation-toggle {
+    animation: status-in 200ms var(--motion-settle) backwards;
+  }
+  .live-count i::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    box-sizing: border-box;
+    animation: live-wave 650ms var(--motion-out) both;
+  }
+  .grid > .tile, .pinned > .tile { animation: screen-in 190ms var(--motion-out) backwards; }
+  .pinned .tile-name, .strip { animation: reveal 190ms var(--motion-out) backwards; }
+  .room-panel { --reveal-x: 10px; --reveal-y: 0px; animation: reveal 240ms var(--motion-out) backwards; }
+  .voice, .chat-empty, .sender-settings, .fine, .toast { animation: reveal 220ms var(--motion-out) backwards; }
+  .message:nth-last-child(2) { animation: reveal 190ms var(--motion-out) backwards; }
+  .playback-settings[open] { animation: dialog-in 260ms var(--motion-out) backwards; }
+  .playback-settings[open]::backdrop { animation: light-on 200ms var(--motion-out) backwards; }
+
+  .seat { animation: sit-down 320ms var(--motion-settle) backwards; }
+  .seat:nth-child(2) { animation-delay: 45ms; }
+  .seat.speaking .figure { animation: status-in 220ms var(--motion-settle); }
+  .seat-voice i { animation: voice-bar 490ms var(--motion-drift) 2; }
+  .seat-voice i:nth-child(2) { animation-delay: 85ms; }
+  .seat-voice i:nth-child(3) { animation-delay: 160ms; }
+
+  @keyframes reveal {
+    from { opacity: 0; transform: translate(var(--reveal-x, 0px), var(--reveal-y, 8px)); }
+  }
+  @keyframes light-on { from { opacity: 0; } }
+  @keyframes icon-in { from { opacity: .35; transform: rotate(-18deg) scale(.9); } }
+  @keyframes status-in { from { opacity: .45; transform: scale(.93); } }
+  @keyframes screen-in { from { opacity: .65; transform: scale(.985); } }
+  @keyframes dialog-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+  @keyframes sit-down { from { opacity: .4; transform: translateY(-7px) scale(.94); } }
+  @keyframes connecting { to { transform: rotate(1turn); } }
+  @keyframes live-wave {
+    from { opacity: .8; transform: scale(1); }
+    to { opacity: 0; transform: scale(2.5); }
+  }
+  @keyframes voice-bar { 50% { transform: scaleY(1.65); } }
+  @keyframes screen-drift {
+    35% { translate: 0 var(--float-y); }
+    72% { translate: 0 calc(var(--float-y) * -.35); }
+  }
+  @keyframes sofa-settle {
+    from { opacity: .7; transform: translateY(-10px) scale(.98, 1.02); }
+    65% { transform: translateY(1px) scale(1.01, .985); }
+  }
+}

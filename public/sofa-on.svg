@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <path id="sofa" fill="currentColor" fill-rule="evenodd" d="M19 17a6 6 0 0 0-6 6v4a6 6 0 0 0-3 5.2V40a7 7 0 0 0 5 6.7V50h4v-3h26v3h4v-3.3a7 7 0 0 0 5-6.7v-7.8a6 6 0 0 0-3-5.2v-4a6 6 0 0 0-6-6H19Zm-2 10a6 6 0 0 1 5 5.9V36h20v-3.1a6 6 0 0 1 5-5.9v-4a2 2 0 0 0-2-2H19a2 2 0 0 0-2 2v4Zm11-3 9 4.5L28 33v-9Z"/>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="#A78BFA"/>
+  <use href="#sofa" color="#170F26"/>
+</svg>

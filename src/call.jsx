@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ConnectionState, RoomEvent, Track } from "livekit-client";
+import { Brand, ThemeButton } from "./brand.jsx";
 import {
   useStored, defaultQuality, defaultPlayback, captureConstraints, videoPublishOptions, audioPublishOptions,
   SenderSettings, PlaybackSettings,
@@ -57,9 +58,7 @@ const icons = {
   copy: <><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>,
   send: <><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></>,
   close: <path d="M18 6 6 18M6 6l12 12" />,
-  tv: <><rect x="2" y="7" width="20" height="14" rx="3" /><path d="m8 2 4 5 4-5M8.5 13h.01M15.5 13h.01M10 16.5c1.2.8 2.8.8 4 0" /></>,
   check: <path d="M20 6 9 17l-5-5" />,
-  link: <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />,
   cast: <><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" /><path d="M2 12a9 9 0 0 1 8 8M2 16a5 5 0 0 1 4 4M2 20h.01" /></>,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
 };
@@ -106,9 +105,8 @@ function colorOf(identity) {
 function labelOf(participant) { return participant.name || "Participante"; }
 function initialOf(participant) { return labelOf(participant).trim().charAt(0).toUpperCase() || "?"; }
 
-function columnsFor(count, wide) {
+function columnsFor(count) {
   if (count <= 1) return 1;
-  if (count === 2) return wide ? 2 : 1;
   if (count <= 4) return 2;
   if (count <= 9) return 3;
   return 4;
@@ -131,7 +129,7 @@ function Tile({ tile, local, pinned, small, onPin, screenMuted, onToggleScreenSo
         : <span className="avatar" style={{ "--avatar": colorOf(participant.identity) }}>{initialOf(participant)}</span>}
     </button>
     {kind === "screen" && !small && overlay}
-    <div className="tile-name">
+    <div className="tile-name" key={tile.key}>
       {kind === "person" && !participant.isMicrophoneEnabled && <span className="tile-muted"><Icon name="micOff" size={14} /></span>}
       {kind === "screen" && <Icon name="screen" size={14} />}
       <span>{name}{mine ? " (você)" : ""}</span>
@@ -167,17 +165,20 @@ function Sofas({ participants, local }) {
   return <div className="sofas">
     {pairs.map(pair => <div className="sofa" key={pair[0].identity}>
       {pair.map(participant => <div className={`seat${participant.isSpeaking ? " speaking" : ""}`} key={participant.identity}>
-        {participant === local && <i className="me-marker" aria-label="Você" />}
+        {participant === local && <i className="me-marker" aria-hidden="true" />}
+        {participant.isSpeaking && <span className="seat-voice" aria-hidden="true"><i /><i /><i /></span>}
         {participant.isScreenShareEnabled && <span className="seat-live" title="Transmitindo"><Icon name="screen" size={12} /></span>}
         <Figure participant={participant} />
-        <span className="seat-name">{labelOf(participant)}</span>
+        <span className="seat-name" title={labelOf(participant)}>{labelOf(participant)}</span>
+        <span className="visually-hidden">
+          {participant === local && ", você"}{participant.isSpeaking && ", falando"}{participant.isScreenShareEnabled && ", transmitindo"}
+        </span>
       </div>)}
     </div>)}
-    <span className="people-count"><Icon name="people" size={14} /> {participants.length}</span>
   </div>;
 }
 
-export function Call({ room, code, leave, onReconnect }) {
+export function Call({ room, code, leave, onReconnect, appearance }) {
   const [, update] = useState(0);
   const [quality, setQuality] = useStored("piik-grupo.qualidade", defaultQuality);
   const [playback, setPlayback] = useStored("piik-grupo.reproducao", defaultPlayback);
@@ -199,7 +200,6 @@ export function Call({ room, code, leave, onReconnect }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
-  const [wide, setWide] = useState(() => innerWidth > 700);
   const share = useRef(null);
   const publishedQuality = useRef(null);
   const current = useRef(true);
@@ -212,7 +212,6 @@ export function Call({ room, code, leave, onReconnect }) {
     current.current = true;
     const refresh = () => update(count => count + 1);
     const disconnected = () => { void stopShare(); leave(); };
-    const resize = () => setWide(innerWidth > 700);
     function receive(payload, participant, _kind, topic) {
       if (topic !== chatTopic || !participant || payload.byteLength > 1600) return;
       const text = decode.decode(payload);
@@ -222,12 +221,10 @@ export function Call({ room, code, leave, onReconnect }) {
     }
     mediaEvents.forEach(event => room.on(event, refresh));
     room.on(RoomEvent.DataReceived, receive).on(RoomEvent.Disconnected, disconnected);
-    addEventListener("resize", resize);
     return () => {
       current.current = false;
       mediaEvents.forEach(event => room.off(event, refresh));
       room.off(RoomEvent.DataReceived, receive).off(RoomEvent.Disconnected, disconnected);
-      removeEventListener("resize", resize);
       void stopShare();
       void room.disconnect();
     };
@@ -310,9 +307,8 @@ export function Call({ room, code, leave, onReconnect }) {
     && (!pinned || pinned.kind !== "screen" || pinned.key === screen.key));
   const title = pinned ? (pinned.kind === "screen" ? `Tela de ${labelOf(pinned.participant)}` : labelOf(pinned.participant))
     : screens.length ? "Transmissões" : "Sala de chamada";
-  const subtitle = !tiles.length ? "Ninguém está transmitindo. Qualquer pessoa na sala pode começar."
-    : pinned ? "Clique na tela de novo, ou em Voltar à grade, para ver todas."
-    : tiles.length > 1 ? "Clique numa tela para ampliar só para você." : "Clique na tela para ampliar.";
+  const subtitle = pinned ? "Em destaque só para você."
+    : tiles.length ? "Clique numa tela para ampliar só para você." : "Qualquer pessoa na sala pode compartilhar a tela.";
 
   function addMessage(participant, text) {
     const entry = { id: ++messageId.current, author: labelOf(participant), identity: participant.identity,
@@ -429,55 +425,58 @@ export function Call({ room, code, leave, onReconnect }) {
   });
   function viewOf(key) { return views[key] ?? { fit: key.startsWith("c:") ? "cover" : "contain", rotate: 0 }; }
   const settingsTile = tiles.find(tile => tile.key === settingsFor);
-  const columns = columnsFor(tiles.length, wide);
+  const columns = columnsFor(tiles.length);
 
   return <div className={`room${panelOpen ? "" : " panel-closed"}`}>
     <header className="room-top">
-      <div className="room-brand"><Icon name="tv" size={26} /><span>Piik</span></div>
+      <div className="room-identity">
+        <Brand />
+        <button type="button" className="code-box" data-copied={copied || undefined} onClick={() => void copyInvite()}
+          aria-label={`Copiar convite da sala ${code}`} title="Copiar link de convite">
+          <span className="code-label">Sala</span>
+          <span className="lcd">{code}</span>
+          <Icon name={copied ? "check" : "copy"} size={16} />
+        </button>
+        {copied && <span className="visually-hidden" role="status">Convite copiado.</span>}
+      </div>
       <div className="room-top-end">
-        {screens.length > 0 && <span className="live-count"><i />{screens.length === 1 ? "1 tela ao vivo" : `${screens.length} telas ao vivo`}</span>}
-        <span className={`server-pill${online ? "" : " warn"}`}><i /><i /><i />{online ? "Servidor conectado" : "Reconectando…"}</span>
-        {!panelOpen && <button type="button" className="ghost" onClick={() => setPanelOpen(true)}>
-          <Icon name="chat" size={17} /> Mostrar conversa{unread ? <span className="badge">{unread > 9 ? "9+" : unread}</span> : null}</button>}
+        <span className={`server-pill${online ? "" : " warn"}`} role="status">
+          <i aria-hidden="true" /><span>{online ? "Conectado" : "Reconectando…"}</span>
+        </span>
+        {!panelOpen && <button type="button" className="conversation-toggle" aria-label="Mostrar conversa"
+          title="Mostrar conversa" onClick={() => setPanelOpen(true)}>
+          <Icon name="chat" size={18} />{unread > 0 && <span className="badge">{unread > 9 ? "9+" : unread}</span>}
+        </button>}
+        <ThemeButton appearance={appearance} />
       </div>
     </header>
-
-    <nav className="room-side" aria-label="Sala">
-      <p className="side-label">Sala atual</p>
-      <span className="side-item"><Icon name="tv" size={18} /> Transmissões</span>
-      <p className="side-label">Código da sala</p>
-      <button type="button" className="code-box" onClick={() => void copyInvite()} title="Copiar link de convite">
-        <span className="lcd">{code.split("").join(" ")}</span><Icon name={copied ? "check" : "copy"} size={16} />
-      </button>
-      {copied && <span className="side-hint">Convite copiado</span>}
-      <div className="side-profile">
-        <p className="side-label">Seu perfil</p>
-        <span className="profile-chip"><i />{labelOf(local)}</span>
-      </div>
-    </nav>
 
     <main className="room-main">
       <div className="room-title">
         <div><h1>{title}</h1><p className="muted">{subtitle}</p></div>
-        <button type="button" className="outline" onClick={() => void copyInvite()}><Icon name="link" size={17} />{copied ? "Copiado" : "Copiar convite"}</button>
+        {screens.length > 0 && <span className="live-count" key={screens.length}>
+          <i aria-hidden="true" />{screens.length === 1 ? "1 tela ao vivo" : `${screens.length} telas ao vivo`}
+        </span>}
       </div>
       <section className={`stage${pinned ? " has-pin" : ""}${tiles.length ? "" : " is-empty"}`} aria-label="Telas">
         {!tiles.length ? <div className="stage-empty">
-          <Icon name="screen" size={42} />
+          <span className="empty-icon"><Icon name="screen" size={31} /></span>
           <strong>Nenhuma tela ao vivo</strong>
-          <span className="muted">Você já está na chamada. Clique em Transmitir minha tela para mostrar a sua.</span>
+          <span className="muted">{canShare ? "Use Transmitir minha tela para começar." : "As telas aparecem aqui quando alguém começa a transmitir."}</span>
         </div> : pinned ? <>
           <div className="pinned"><Tile {...tileProps(pinned)} /></div>
           {others.length > 0 && <div className="strip">{others.map(tile => <Tile key={tile.key} {...tileProps(tile)} small />)}</div>}
-        </> : <div className="grid" style={{ "--cols": columns }}>
+        </> : <div className={`grid${tiles.length === 1 ? " single" : ""}`} style={{ "--cols": columns }}>
           {tiles.map(tile => <Tile key={tile.key} {...tileProps(tile)} />)}
         </div>}
         {!room.canPlaybackAudio && <button type="button" className="audio-gate" onClick={() => void room.startAudio()}>
           <Icon name="speaker" size={18} /> Clique para ativar o som</button>}
       </section>
-      <div className="actions">
-        {canShare && <button type="button" className={sharing ? "stop" : "primary"} disabled={working || !online} onClick={() => void toggleShare()}>
-          <Icon name={sharing ? "screenStop" : "cast"} size={18} />{sharing ? "Parar minha transmissão" : "Transmitir minha tela"}</button>}
+      <div className="actions" role="group" aria-label="Controles da chamada">
+        {canShare && <button type="button" className={sharing ? "stop" : "primary"} aria-busy={working} disabled={working || !online} onClick={() => void toggleShare()}>
+          <Icon name={sharing ? "screenStop" : "cast"} size={18} />
+          {working ? "Aguarde…" : sharing ? "Parar minha transmissão" : "Transmitir minha tela"}
+        </button>}
         <button type="button" className={`plain${microphone ? " on" : ""}`} aria-pressed={microphone} disabled={micPending || !online}
           onClick={() => void toggleMicrophone()}><Icon name={microphone ? "mic" : "micOff"} size={18} />Microfone</button>
         <button type="button" className={`plain${camera ? " on" : ""}`} aria-pressed={camera} disabled={cameraPending || !online}
@@ -535,7 +534,12 @@ export function Call({ room, code, leave, onReconnect }) {
         </div>
       </div>}
       <section className="participants">
-        <p className="side-label">Participantes</p>
+        <div className="participants-head">
+          <h2>No sofá</h2>
+          <span className="people-count" aria-label={`${participants.length} participantes`}>
+            <Icon name="people" size={15} />{participants.length}
+          </span>
+        </div>
         <Sofas participants={participants} local={local} />
       </section>
     </aside>}
