@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 const themeKey = "sofa-on.tema";
 const night = "(prefers-color-scheme: dark)";
@@ -15,6 +16,7 @@ function savedTheme() {
 export function useTheme() {
   const [saved, setSaved] = useState(savedTheme);
   const [systemDark, setSystemDark] = useState(() => matchMedia(night).matches);
+  const changing = useRef(null);
   const theme = saved ?? (systemDark ? "dark" : "light");
 
   useLayoutEffect(() => {
@@ -29,10 +31,44 @@ export function useTheme() {
     return () => preference.removeEventListener("change", sync);
   }, []);
 
-  function toggle() {
-    const next = theme === "dark" ? "light" : "dark";
-    setSaved(next);
-    try { localStorage.setItem(themeKey, next); } catch { /* Keep the choice for this session. */ }
+  function toggle({ currentTarget }) {
+    const inProgress = changing.current;
+    const next = (inProgress?.next ?? theme) === "dark" ? "light" : "dark";
+    const apply = () => {
+      setSaved(next);
+      try { localStorage.setItem(themeKey, next); } catch { /* Keep the choice for this session. */ }
+    };
+    if (inProgress) {
+      inProgress.clear();
+      inProgress.transition.skipTransition();
+    }
+    if (inProgress || typeof document.startViewTransition !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      apply();
+      return;
+    }
+
+    const { left, top, width, height } = currentTarget.getBoundingClientRect();
+    const x = left + width / 2;
+    const y = top + height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const root = document.documentElement;
+    root.style.setProperty("--theme-origin", `${x}px ${y}px`);
+    root.style.setProperty("--theme-radius", `${radius}px`);
+    root.classList.add("theme-changing");
+
+    const transition = document.startViewTransition(() => {
+      if (changing.current?.transition === transition) flushSync(apply);
+    });
+    const clear = () => {
+      if (changing.current?.transition !== transition) return;
+      changing.current = null;
+      root.classList.remove("theme-changing");
+      root.style.removeProperty("--theme-origin");
+      root.style.removeProperty("--theme-radius");
+    };
+    changing.current = { transition, next, clear };
+    void transition.ready.catch(() => {});
+    void transition.finished.then(clear, clear);
   }
 
   return { theme, toggle };

@@ -5,6 +5,20 @@
     --motion-drift: cubic-bezier(.45, 0, .55, 1);
   }
 
+  :root.theme-changing::view-transition { pointer-events: none; }
+  :root.theme-changing::view-transition-group(root) { animation: none; }
+  :root.theme-changing::view-transition-old(root),
+  :root.theme-changing::view-transition-new(root) { mix-blend-mode: normal; }
+  :root.theme-changing::view-transition-old(root) { animation: none; z-index: 1; }
+  :root.theme-changing::view-transition-new(root) {
+    animation: theme-reveal 560ms cubic-bezier(.16, 1, .3, 1) both;
+    z-index: 2;
+  }
+  @keyframes theme-reveal {
+    from { clip-path: circle(0px at var(--theme-origin)); }
+    to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
+  }
+
   button:not(.tile-surface) {
     transition: background-color 140ms, border-color 140ms, scale 150ms var(--motion-out);
   }
