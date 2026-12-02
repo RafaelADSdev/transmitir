@@ -1,16 +1,16 @@
 <div align="center">
 
-# 📺 Piik Grupo
+# Sofá On
 
 **Várias telas ao mesmo tempo, chamada de voz e chat — tudo numa sala com código de 4 dígitos.**
 
 Assistir junto, jogar junto, revisar código junto. Cada um transmite a própria tela,
 todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em destaque.
 
-[![Abrir no navegador](https://img.shields.io/badge/Abrir_no_navegador-grupo.srv1113578.stayx.cloud-5b5bd6?style=for-the-badge&logo=googlechrome&logoColor=white)](https://grupo.srv1113578.stayx.cloud/)
+[![Abrir no navegador](https://img.shields.io/badge/Abrir_no_navegador-grupo.srv1113578.stayx.cloud-155EEF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://grupo.srv1113578.stayx.cloud/)
 
-[![Windows](https://img.shields.io/badge/Windows_x64-Baixar_EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Piik-Grupo-Windows-x64.exe)
-[![Android](https://img.shields.io/badge/Android_10+-Baixar_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Piik-Grupo-Android.apk)
+[![Windows](https://img.shields.io/badge/Windows_x64-Baixar_EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Sofa-On-Windows-x64.exe)
+[![Android](https://img.shields.io/badge/Android_10+-Baixar_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Sofa-On-Android.apk)
 
 ![React](https://img.shields.io/badge/React_19-20232a?logo=react&logoColor=61DAFB)
 ![LiveKit](https://img.shields.io/badge/LiveKit-WebRTC-ff5a1f)
@@ -26,41 +26,44 @@ todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em d
 
 | | |
 | --- | --- |
-| 🔢 **Sala por código** | Clique em **Criar sala**, passe os 4 dígitos, o resto clica em **Entrar na sala**. Só precisa de um nome — sem conta, sem senha. |
+| 🔢 **Sala por código** | Escolha **Criar sala** ou **Entrar com código**. Só precisa de um nome. Ao abrir o link de convite no navegador, o código já vem preenchido. |
 | 🖥️ **Várias telas simultâneas** | Duas, três, cinco pessoas transmitindo ao mesmo tempo. Ninguém precisa “passar a vez”. |
 | 🔲 **Telas divididas ou uma ampliada** | Todas as telas aparecem divididas no palco. Clique em uma para **ampliar só para você**, com as outras numa faixa embaixo — cada espectador escolhe a sua. |
 | 🎛️ **Qualidade e áudio** | Presets Leve / HD / FPS alto, ajuste fino de resolução, FPS, taxa de bits, preferência (clareza/fluidez), codec VP8/H264 e qualidade do som da tela — aplicados ao vivo. |
 | ⚙️ **Configurações de reprodução** | Em cada tela: ajuste, girar imagem, buffer de reprodução, bate-papo passando sobre a tela (tamanho, opacidade, velocidade, cores) e reconectar. |
-| 🛋️ **Sala no estilo Piik** | Código da sala na lateral, conversa da sala com abas Bate-papo/Voz e os participantes sentados nos sofás. |
+| 🛋️ **Sofás e temas** | Os participantes ficam nos sofás. Alterne entre o tema claro (branco e azul) e o escuro (preto e roxo). |
+| ✨ **Interface em movimento** | Entrada animada, sofás que reagem à chegada e à voz, e transições na conversa e nas telas. Respeita a preferência de movimento do sistema. |
 | 🎙️ **Voz e câmera** | Microfone e câmera independentes da transmissão, com anel verde em quem está falando. Ligar/desligar a tela não derruba a conversa. |
 | 🔊 **Som de cada tela no seu controle** | Na grade você ouve todas as telas; ao fixar uma, ouve só ela (como no Discord). Cada tela tem o próprio botão de silenciar. |
 | 💬 **Chat e lista de pessoas** | Painel lateral com bate-papo (com aviso de mensagem nova) e quem está na sala, falando ou transmitindo. |
-| 📱 **Windows, Android e navegador** | Todos entram na mesma sala e todos podem transmitir — inclusive o celular. |
+| 📱 **Windows, Android e navegador** | Todos entram na mesma sala. Para transmitir, use o navegador no PC, o EXE ou o APK nativo. |
 
 ## 📥 Baixar
 
 | Plataforma | Arquivo | Observação |
 | --- | --- | --- |
 | 🌐 **Navegador** | [grupo.srv1113578.stayx.cloud](https://grupo.srv1113578.stayx.cloud/) | Chrome, Edge ou Opera no PC. Nada para instalar. |
-| 🪟 **Windows 10/11 x64** | [`Piik-Grupo-Windows-x64.exe`](downloads/Piik-Grupo-Windows-x64.exe) | ~1 MB, usa o WebView2 que já vem no Windows. Se o SmartScreen avisar, clique em **Mais informações → Executar assim mesmo** (o EXE não tem assinatura de código paga). |
-| 🤖 **Android 10+** | [`Piik-Grupo-Android.apk`](downloads/Piik-Grupo-Android.apk) | Permita **instalar apps de fontes desconhecidas**. Transmite a tela do celular com captura nativa. |
+| 🪟 **Windows 10/11 x64** | [`Sofa-On-Windows-x64.exe`](downloads/Sofa-On-Windows-x64.exe) | ~1 MB, usa o WebView2. Se o SmartScreen avisar, clique em **Mais informações → Executar assim mesmo** (o EXE não tem assinatura de código). |
+| 🤖 **Android 10+** | [`Sofa-On-Android.apk`](downloads/Sofa-On-Android.apk) | Transmite a tela do celular com captura nativa. Pode ser instalado por cima do APK anterior do Piik Grupo. |
+
+A versão **0.2.0** renomeia o Piik Grupo para Sofá On. O endereço do Grupo e os links de convite continuam funcionando.
 
 Confira a integridade com [`downloads/SHA256SUMS.txt`](downloads/SHA256SUMS.txt):
 
 ```powershell
-Get-FileHash .\Piik-Grupo-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 ```
 
 ## 🚀 Como usar em 30 segundos
 
 1. **Abra** o site, o EXE ou o APK e digite seu nome.
-2. Um de vocês clica em **Criar sala** e manda o código de 4 dígitos (ou o link de convite).
-3. Os outros digitam o código e clicam em **Entrar na sala**.
-4. Clique em **Transmitir minha tela**. Quem também transmitir aparece ao lado — as telas ficam divididas para todo mundo.
+2. Um de vocês clica em **Criar sala** e manda o código de 4 dígitos. No site ou no EXE, clique no código da sala para copiar o convite.
+3. Quem recebeu um código escolhe **Entrar com código**, digita os quatro dígitos e confirma em **Entrar na sala**. No navegador, o link de convite já preenche o código.
+4. Clique em **Transmitir minha tela** (**Compartilhar tela** no Android). Se outra pessoa também transmitir, as duas telas aparecem na grade.
 5. Clique numa tela para ampliar; **Voltar à grade** para ver todas. **Microfone**, **Câmera** e **Qualidade e áudio** ficam logo abaixo do palco; o ⚙️ de cada tela abre as configurações de reprodução.
 
 > 💡 **Dica de áudio:** no seletor do navegador, deixe marcada a opção de compartilhar o áudio.
-> Se o Windows não suportar a captura de som só da janela, o Piik Grupo tenta de novo
+> Se o Windows não suportar a captura de som só da janela, o Sofá On tenta de novo
 > automaticamente com o som do sistema — o seletor pode abrir uma segunda vez; é só escolher a tela de novo.
 > Use fone de ouvido para a voz da chamada não vazar no áudio da transmissão.
 
@@ -127,7 +130,8 @@ Abra `http://localhost:8093`.
 <details>
 <summary><b>Windows (EXE)</b></summary>
 
-Requer Rust e o Windows SDK.
+Requer Rust e o Windows SDK. Use o terminal de desenvolvimento do Visual Studio para que
+o compilador de recursos `rc.exe` esteja no `PATH`, ou aponte `RC` para ele.
 
 ```powershell
 cargo build --release --locked --manifest-path desktop/Cargo.toml
@@ -136,7 +140,7 @@ cargo build --release --locked --manifest-path desktop/Cargo.toml
 Por padrão o app abre `https://grupo.srv1113578.stayx.cloud/`. Para outro servidor:
 
 ```powershell
-piik-grupo.exe --server http://localhost:8093
+.\Sofa-On-Windows-x64.exe --server http://localhost:8093
 ```
 </details>
 
