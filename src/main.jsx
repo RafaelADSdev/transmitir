@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Room } from "livekit-client";
 import "@fontsource-variable/geist";
@@ -7,19 +7,27 @@ import { Call } from "./call.jsx";
 
 function App() {
   const [session, setSession] = useState(null);
-  if (session) return <Call {...session} leave={() => setSession(null)} />;
+  const [rejoin, setRejoin] = useState(null);
+  if (session) return <Call {...session} leave={() => setSession(null)}
+    onReconnect={async () => {
+      // Leave first, or the server shows the old connection beside the new one until it times out.
+      await session.room.disconnect().catch(() => {});
+      setRejoin({ name: session.name, code: session.code });
+      setSession(null);
+    }} />;
   return <div className="app">
     <header className="brand"><span className="brand-name">Piik</span><span className="brand-detail">Chamada em grupo</span></header>
-    <Lobby joined={setSession} />
+    <Lobby key={rejoin ? `${rejoin.code}-again` : "lobby"} rejoin={rejoin} joined={value => { setRejoin(null); setSession(value); }} />
   </div>;
 }
 
-function Lobby({ joined }) {
+function Lobby({ joined, rejoin }) {
   const [name, setName] = useState(() => {
     try { return localStorage.getItem("piik-grupo.nome") || ""; } catch { return ""; }
   });
   const [code, setCode] = useState(() => {
     const invite = new URLSearchParams(location.search).get("sala");
+    if (rejoin) return rejoin.code;
     return /^[1-9]\d{3}$/.test(invite ?? "") ? invite : "";
   });
   const [pending, setPending] = useState(false);
@@ -45,7 +53,7 @@ function Lobby({ joined }) {
       }
       await room.connect(admission.url, admission.token);
       try { localStorage.setItem("piik-grupo.nome", name.trim()); } catch { /* Storage is optional. */ }
-      joined({ room, code: admission.code });
+      joined({ room, code: admission.code, name: name.trim() });
     } catch {
       await room.disconnect();
       setError("Não foi possível conectar à sala. Tente novamente.");
@@ -53,6 +61,8 @@ function Lobby({ joined }) {
       setPending(false);
     }
   }
+
+  useEffect(() => { if (rejoin) void enter(false); }, []);
 
   return <main className="entry">
     <form className="entry-card" onSubmit={event => { event.preventDefault(); void enter(false); }}>
