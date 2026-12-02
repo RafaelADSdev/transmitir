@@ -36,7 +36,7 @@ internal fun Context.callNotification(channel: String, title: String, message: S
         PendingIntent.FLAG_IMMUTABLE,
     )
     return Notification.Builder(this, channel)
-        .setContentTitle("Piik · $title")
+        .setContentTitle("${getString(R.string.app_name)} · $title")
         .setContentText(message)
         .setContentIntent(open)
         .setSmallIcon(icon)
