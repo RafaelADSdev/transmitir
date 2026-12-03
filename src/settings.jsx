@@ -52,7 +52,7 @@ function NumberField({ value, min, max, step = 1, unit, onChange, label }) {
   </label>;
 }
 
-export function SenderSettings({ quality, setQuality, sharing }) {
+export function SenderSettings({ quality, setQuality, sharing, appAudio }) {
   const [tab, setTab] = useState("image");
   const [fine, setFine] = useState(false);
   const preset = presets.find(item => Object.entries(item.values).every(([key, value]) => quality[key] === value))?.id;
@@ -93,6 +93,7 @@ export function SenderSettings({ quality, setQuality, sharing }) {
       </div>}
     </> : <>
       <p className="muted">Seu microfone já chega a todos pela chamada de voz. Aqui você ajusta só o som da tela transmitida.</p>
+      {appAudio}
       <div className="field-head"><span>Qualidade de áudio</span>
         <NumberField label="kbps" value={quality.audioKbps} min={6} max={320} unit="kbps" onChange={audioKbps => setQuality({ audioKbps })} /></div>
       <Segmented label="Qualidade de áudio" value={audioPresets.find(([, kbps]) => kbps === quality.audioKbps)?.[1]}

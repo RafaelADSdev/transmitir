@@ -412,6 +412,11 @@ video.mirror { scale: -1 1; }
 .range-ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-family: ui-monospace, monospace; }
 input[type="range"] { width: 100%; min-width: 0; min-height: 22px; margin: 0; }
 .settings-note { font-size: 12.5px; }
+.app-audio-settings { display: grid; gap: 10px; padding-block: 4px 14px; border-bottom: 1px solid var(--line); }
+.app-audio-check { display: flex; align-items: center; gap: 10px; min-height: 36px; overflow-wrap: anywhere; }
+.app-audio-check input { flex: none; width: 16px; height: 16px; margin: 0; }
+.app-audio-list { min-width: 0; max-height: 180px; overflow: auto; margin: 0; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
 
 .room-panel {
   grid-area: panel;

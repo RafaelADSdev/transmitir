@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ConnectionState, RoomEvent, Track } from "livekit-client";
 import { Brand, ThemeButton } from "./brand.jsx";
+import { AppAudioSettings, canFilterAppAudio, captureAppAudio } from "./app-audio.jsx";
 import { nameColorStyle, Portrait, portraitOf, SofaFigure } from "./profile.jsx";
 import {
   useStored, defaultQuality, defaultPlayback, captureConstraints, videoPublishOptions, audioPublishOptions,
@@ -22,8 +23,9 @@ const compatibleAudioKey = "piik-grupo:compatible-screen-audio";
 
 // Own-audio exclusion and window-only sound need per-process loopback, which some
 // Windows systems lack (NotReadableError); plain system loopback works there.
-async function captureScreen(quality) {
+async function captureScreen(quality, filteredAudio) {
   const screenVideo = captureConstraints(quality);
+  if (filteredAudio) return navigator.mediaDevices.getDisplayMedia({ video: screenVideo, audio: false });
   const plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   const compatible = { video: screenVideo, audio: plain, systemAudio: "include", windowAudio: "system" };
   let remembered = false;
@@ -188,6 +190,9 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
   const [views, setViews] = useState({});
   const [settingsFor, setSettingsFor] = useState(null);
   const [senderOpen, setSenderOpen] = useState(false);
+  const [filterAudio, setFilterAudio] = useState(false);
+  const [selectedApps, setSelectedApps] = useState([]);
+  const appAudio = useRef(null);
   const qualityRef = useRef(quality);
   qualityRef.current = quality;
   const [pinnedKey, setPinnedKey] = useState(null);
@@ -305,6 +310,7 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
   const sharing = local.isScreenShareEnabled;
   const online = room.state === ConnectionState.Connected;
   const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia);
+  const canChooseApps = canShare && canFilterAppAudio();
   // Like Discord: an enlarged screen is the one you hear; in the grid you hear every screen you did not mute.
   const audibleScreens = screens.filter(screen => screen.sound && screen.participant !== local && !mutedScreens.has(screen.key)
     && (!pinned || pinned.kind !== "screen" || pinned.key === screen.key));
@@ -339,6 +345,8 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
     const capture = share.current;
     if (!capture) return;
     share.current = null;
+    appAudio.current?.stop();
+    appAudio.current = null;
     const tracks = capture.getTracks();
     tracks.forEach(track => track.stop());
     await Promise.allSettled(tracks.map(track => room.localParticipant.unpublishTrack(track)));
@@ -350,7 +358,8 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
     try {
       if (share.current) return await stopShare();
       const chosen = qualityRef.current;
-      const capture = await captureScreen(chosen);
+      const filtered = canChooseApps && filterAudio;
+      const capture = await captureScreen(chosen, filtered);
       if (!current.current) {
         capture.getTracks().forEach(track => track.stop());
         return;
@@ -358,9 +367,21 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
       share.current = capture;
       publishedQuality.current = chosen;
       const [video] = capture.getVideoTracks();
-      const [sound] = capture.getAudioTracks();
       video.contentHint = chosen.preference === "fluid" ? "motion" : "detail";
       video.addEventListener("ended", () => { if (share.current === capture) void stopShare(); }, { once: true });
+      if (filtered) {
+        for (const track of capture.getAudioTracks()) {
+          track.stop();
+          capture.removeTrack(track);
+        }
+        try {
+          appAudio.current = captureAppAudio(selectedApps, setNotice);
+          capture.addTrack(appAudio.current.track);
+        } catch {
+          setNotice("O som dos aplicativos não pôde ser iniciado. A tela segue sem som.");
+        }
+      }
+      const [sound] = capture.getAudioTracks();
       await local.publishTrack(video, { source: Track.Source.ScreenShare, ...videoPublishOptions(chosen) });
       if (share.current !== capture) return await local.unpublishTrack(video);
       if (sound) {
@@ -489,7 +510,12 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
           onClick={() => setSenderOpen(value => !value)}><Icon name="sliders" size={18} />Qualidade e áudio</button>
         <button type="button" className="leave" onClick={leave}><Icon name="leave" size={18} />Sair da sala</button>
       </div>
-      {senderOpen && <SenderSettings quality={quality} setQuality={setQuality} sharing={sharing} />}
+      {senderOpen && <SenderSettings quality={quality} setQuality={setQuality} sharing={sharing}
+        appAudio={canChooseApps && <AppAudioSettings enabled={filterAudio} setEnabled={setFilterAudio}
+          selected={selectedApps} sharing={sharing} disabled={working} select={apps => {
+            setSelectedApps(apps);
+            appAudio.current?.update(apps);
+          }} />} />}
     </main>
 
     {panelOpen && <aside className="room-panel" aria-label="Conversa da sala">
