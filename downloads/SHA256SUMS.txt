@@ -1,4 +1,4 @@
-fc1d00669df31241d1aa1a65c7b9af5f084d00fe797a9c0f1d4962c27ac47c4a  Sofa-On-Android.apk
-dbfc5d72f240604fb30dedd04f1dd3ca9f1f72c35a43e0dbfcb12f347064f527  Sofa-On-Windows-x64.exe
+70f6b239998b7983d89005111b59f78d6af1e582d608a620e812846cee0486cb  Sofa-On-Android.apk
+f027e6fb2322bea0332faa449d383f8e58100b43261505ce22aa23d54af32d98  Sofa-On-Windows-x64.exe
 69fc691c3ea231baec2ade9f4ee7396aa1a91b1d1e918222d82eadfa2bd824f8  Piik-Grupo-Android.apk
 e026408b5384b2caa12f849f46ba149bb126df4f2fd3477662d85c8c0341e97f  Piik-Grupo-Windows-x64.exe
