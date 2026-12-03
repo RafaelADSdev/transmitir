@@ -81,7 +81,7 @@ No Android, toque em **Fazer login com o Google** e escolha a conta no seletor d
 
 No EXE, use **Conectar perfil Google**. Entre pelo navegador, abra **Meu perfil → Conta e dispositivos** e gere um código para colar no app. Ele expira em cinco minutos e só pode ser usado uma vez.
 
-Em **Meu perfil → Minha sala permanente**, escolha o nome e a senha da sua sala. O dono entra pelo perfil sem digitar a senha. Os convidados podem participar com o código de 6 dígitos e a senha, mesmo quando o dono não estiver on-line. Compartilhe a senha separadamente do convite. Mudar o nome ou a senha mantém o código; a nova senha vale para novas entradas.
+Em **Meu perfil → Minha sala permanente**, escolha o nome e a senha da sua sala. No Android, o código de 6 dígitos aparece no início de **Meu perfil** depois de criar a sala, junto de **Copiar convite**. O dono entra pelo perfil sem digitar a senha. Os convidados podem participar com o código e a senha, mesmo quando o dono não estiver on-line. Compartilhe a senha separadamente do convite. Mudar o nome ou a senha mantém o código; a nova senha vale para novas entradas.
 
 Para ativar a opção no servidor:
 

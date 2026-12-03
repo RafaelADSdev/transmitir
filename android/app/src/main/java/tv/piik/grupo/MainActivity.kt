@@ -78,6 +78,7 @@ import org.json.JSONObject
 private const val CHAT_TOPIC = "piik-grupo.chat"
 private const val THEME_KEY = "sofa-on.dark"
 private val roomCodePattern = Regex("[1-9](?:\\d{3}|\\d{5})")
+private const val ROOM_PASSWORD_MIN = 8
 private const val ROOM_PASSWORD_LIMIT = 96
 
 private data class Palette(
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
     private var useProfile = true
     private var profileReady = false
     private var backFromProfile: (() -> Unit)? = null
+    private var refreshRoomOnResume: (() -> Unit)? = null
     private var dark = false
     private val palette get() = if (dark) darkPalette else lightPalette
     private var room: Room? = null
@@ -221,6 +223,11 @@ class MainActivity : ComponentActivity() {
             }
         })
         showLobby()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshRoomOnResume?.invoke()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -363,6 +370,7 @@ class MainActivity : ComponentActivity() {
 
     private fun basePage(title: String = getString(R.string.app_name), subtitle: String? = null, goBack: (() -> Unit)? = null,
         actions: (LinearLayout.() -> Unit)? = null) {
+        refreshRoomOnResume = null
         dock = null
         lobbySubmit = null
         root = FrameLayout(this).apply {
@@ -680,29 +688,54 @@ class MainActivity : ComponentActivity() {
         backFromProfile = goBack
         basePage("Meu perfil", goBack = goBack)
         val displayName = name.trim().ifBlank { profile.optString("displayName").ifBlank { "Sofá On" } }
+        showPermanentRoom(displayName)
         showAppearance(displayName, profile)
+    }
 
+    private fun showPermanentRoom(displayName: String) {
         val card = card()
         card.block(heading("Minha sala permanente", 20f), 0)
         card.block(text("Convidados usam o código fixo e a senha, mesmo sem conta.", 13f, palette.muted), 5)
+        val feedback = feedback("Carregando sua sala…")
+        card.block(feedback, 6)
         val settings = column()
         card.block(settings, 10)
-        val feedback = feedback("Carregando sua sala…")
-        card.block(feedback)
-        page.block(card, 14)
+        page.block(card, 0)
         val profilePage = page
+        val profileScroll = scroll
+        var hasRoom = false
+        var roomWorking = false
+        var roomLoad: Job? = null
+        lateinit var retry: Button
+
+        fun revealCode() {
+            profilePage.requestFocus()
+            WindowCompat.getInsetsController(window, profilePage).hide(WindowInsetsCompat.Type.ime())
+            profileScroll.post { if (page === profilePage) profileScroll.smoothScrollTo(0, 0) }
+        }
 
         fun renderSettings(saved: JSONObject?) {
+            hasRoom = saved != null
+            retry.visibility = View.GONE
             settings.removeAllViews()
             val controls = mutableListOf<View>()
-            fun setWorking(working: Boolean) { controls.forEach { it.isEnabled = !working } }
+            fun setWorking(working: Boolean) {
+                roomWorking = working
+                controls.forEach { it.isEnabled = !working }
+            }
             if (saved != null) {
                 val code = saved.getString("code")
-                settings.block(text(code, 24f, palette.accentText, true).apply {
-                    typeface = Typeface.MONOSPACE
-                    letterSpacing = .13f
-                    contentDescription = "Código fixo ${code.toList().joinToString(" ")}"
-                }, 0)
+                val invite = column().apply {
+                    background = surface(palette.accentSoft, 13)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    block(text("Código da sala", 13f, palette.accentText, true), 0)
+                    block(text(code, 26f, palette.accentText, true).apply {
+                        typeface = Typeface.MONOSPACE
+                        letterSpacing = .13f
+                        contentDescription = code.toList().joinToString(" ")
+                    }, 4)
+                }
+                settings.block(invite, 0)
                 settings.block(button("Copiar convite", icon = SofaIcon.LINK) {
                     val clipboard = getSystemService(android.content.ClipboardManager::class.java)
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Convite da sala", saved.getString("inviteUrl")))
@@ -712,6 +745,8 @@ class MainActivity : ComponentActivity() {
                     showLobby(displayName, code)
                     enter(displayName, code, null, profileReady = true)
                 }.also(controls::add))
+            } else {
+                settings.block(text("Crie a sala para gerar seu código de 6 dígitos.", 13f, palette.muted), 0)
             }
             val title = input("Nome da sala", InputType.TYPE_CLASS_TEXT, 48).apply {
                 id = View.generateViewId()
@@ -721,13 +756,30 @@ class MainActivity : ComponentActivity() {
             controls.add(title)
             settings.block(title, 4)
             val passwordTitle = if (saved == null) "Senha da sala" else "Nova senha (opcional)"
-            val password = passwordInput("No mínimo 8 caracteres")
+            val password = passwordInput("No mínimo $ROOM_PASSWORD_MIN caracteres")
             controls.add(password)
             settings.block(text(passwordTitle, 14f, bold = true).apply { labelFor = password.id })
             settings.block(password, 4)
+            val saveFeedback = feedback()
+            settings.block(saveFeedback, 4)
             val save = button(if (saved == null) "Criar sala permanente" else "Salvar sala", true) {
                 val roomName = title.text.toString().trim()
                 val secret = password.text.toString().takeIf(String::isNotEmpty)
+                if (roomName.isBlank()) {
+                    title.error = "Digite um nome para a sala."
+                    title.requestFocus()
+                    return@button
+                }
+                if ((saved == null || secret != null) && (secret.isNullOrBlank() || secret.length < ROOM_PASSWORD_MIN)) {
+                    password.error = "Use uma senha de pelo menos $ROOM_PASSWORD_MIN caracteres."
+                    password.requestFocus()
+                    return@button
+                }
+                roomLoad?.cancel()
+                retry.visibility = View.GONE
+                feedback.text = ""
+                saveFeedback.setTextColor(palette.muted)
+                saveFeedback.text = if (saved == null) "Criando sua sala…" else "Salvando sua sala…"
                 setWorking(true)
                 scope.launch {
                     val result = withContext(Dispatchers.IO) { runCatching { api.saveRoom(roomName, secret) } }
@@ -736,7 +788,11 @@ class MainActivity : ComponentActivity() {
                     result.onSuccess {
                         feedback.text = if (saved == null) "Sala permanente criada." else "Sala atualizada."
                         renderSettings(it)
-                    }.onFailure { feedback.text = (it as? SofaApi.RequestError)?.message ?: "Não foi possível salvar a sala." }
+                        revealCode()
+                    }.onFailure {
+                        saveFeedback.setTextColor(palette.error)
+                        saveFeedback.text = (it as? SofaApi.RequestError)?.message ?: "Não foi possível salvar a sala."
+                    }
                 }
             }
             controls.add(save)
@@ -761,12 +817,28 @@ class MainActivity : ComponentActivity() {
             }.also(controls::add))
         }
 
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { api.myRoom() } }
-            if (page !== profilePage) return@launch
-            result.onSuccess { feedback.text = ""; renderSettings(it) }
-                .onFailure { feedback.text = (it as? SofaApi.RequestError)?.message ?: "Não foi possível carregar sua sala." }
+        fun loadRoom() {
+            if (roomWorking || roomLoad?.isActive == true) return
+            retry.visibility = View.GONE
+            if (settings.childCount == 0) feedback.text = "Carregando sua sala…"
+            roomLoad = scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { api.myRoom() } }
+                if (page !== profilePage) return@launch
+                result.onSuccess { saved ->
+                    val hadForm = settings.childCount > 0
+                    feedback.text = ""
+                    if (saved != null || !hadForm) renderSettings(saved)
+                    if (saved != null && hadForm) revealCode()
+                }.onFailure {
+                    feedback.text = (it as? SofaApi.RequestError)?.message ?: "Não foi possível carregar sua sala."
+                    retry.visibility = View.VISIBLE
+                }
+            }
         }
+        retry = button("Tentar novamente", tone = ButtonTone.OUTLINE, action = ::loadRoom).apply { visibility = View.GONE }
+        card.block(retry)
+        refreshRoomOnResume = { if (!hasRoom) loadRoom() }
+        loadRoom()
     }
 
     private fun showAppearance(displayName: String, initialProfile: JSONObject) {
@@ -849,7 +921,7 @@ class MainActivity : ComponentActivity() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(website))) }
                 .onFailure { feedback.text = "Abra $website no navegador." }
         }, 9)
-        page.block(appearance, 0)
+        page.block(appearance, 14)
     }
 
     private fun enter(name: String, code: String?, password: String?, profileReady: Boolean = this.profileReady) {

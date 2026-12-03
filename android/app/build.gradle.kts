@@ -15,8 +15,8 @@ android {
         applicationId = "tv.piik.grupo"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.1"
+        versionCode = 8
+        versionName = "0.6.2"
         buildConfigField("String", "PIIK_SERVER", "\"${server.trimEnd('/')}\"")
         buildConfigField("String", "PIIK_WEBSITE", "\"${website.trimEnd('/')}\"")
         manifestPlaceholders["piikCleartext"] = server.startsWith("http://").toString()
