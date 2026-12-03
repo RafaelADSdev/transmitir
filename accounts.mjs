@@ -52,7 +52,7 @@ function encodeIcon(pixels) {
   ]);
 }
 
-export function mountAccounts(app, { origin, clientId, clientSecret, databaseFile, oauthClient }) {
+export function mountAccounts(app, { origin, originFor = () => origin, clientId, clientSecret, databaseFile, oauthClient }) {
   function disabled(permanentRooms = null) {
     app.get("/api/account", (_request, response) => response.json({ googleEnabled: false, profile: null }));
     return { permanentRooms, profileFor: () => undefined, participantAttributes: () => undefined };
@@ -65,7 +65,6 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
   const sessionCookie = `${prefix}sofa_session`;
   const attemptCookie = `${prefix}sofa_google`;
   const cookieOptions = { httpOnly: true, secure, sameSite: "lax", path: "/" };
-  const redirectUri = `${origin}/auth/google/callback`;
   let db;
   let permanentRooms;
   try {
@@ -106,7 +105,8 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
     return disabled();
   }
   if (!googleEnabled) return disabled(permanentRooms);
-  const google = oauthClient ?? new OAuth2Client({ clientId, clientSecret, redirectUri, transporterOptions: { timeout: 8000 } });
+  const google = oauthClient ?? new OAuth2Client({ clientId, clientSecret, transporterOptions: { timeout: 8000 } });
+  const redirectFor = request => `${originFor(request)}/auth/google/callback`;
 
   const activeProfile = db.prepare(`
     SELECT p.subject, p.displayName, p.color, p.iconId
@@ -201,7 +201,7 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
     saveAttempt.run(sha(state), verifier, nonce, code, Date.now() + attemptLifetime);
     response.cookie(attemptCookie, state, { ...cookieOptions, maxAge: attemptLifetime });
     return response.redirect(google.generateAuthUrl({
-      scope: ["openid", "profile"], redirect_uri: redirectUri, state, nonce,
+      scope: ["openid", "profile"], redirect_uri: redirectFor(request), state, nonce,
       prompt: "select_account", hl: "pt-BR", code_challenge: sha(verifier), code_challenge_method: "S256",
     }));
   });
@@ -217,7 +217,7 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
       return lobby(response, attempt?.code, true);
     }
     try {
-      const { tokens } = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: redirectUri });
+      const { tokens } = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: redirectFor(request) });
       if (!tokens.id_token) return lobby(response, attempt.code, true);
       const ticket = await google.verifyIdToken({ idToken: tokens.id_token, audience: clientId });
       const account = ticket.getPayload();
@@ -239,7 +239,7 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
   });
 
   app.use("/api/account", (request, response, next) => {
-    if (request.method !== "GET" && request.method !== "HEAD" && request.get("Origin") !== origin) {
+    if (request.method !== "GET" && request.method !== "HEAD" && request.get("Origin") !== originFor(request)) {
       return response.status(403).json({ error: "Origem inválida." });
     }
     next();

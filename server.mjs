@@ -11,6 +11,7 @@ const {
   HOST = "127.0.0.1",
   PORT = "8093",
   APP_URL = `http://localhost:${PORT}`,
+  APP_SECONDARY_URL,
   LIVEKIT_API_URL = "http://127.0.0.1:7880",
   LIVEKIT_URL = "ws://localhost:7880",
   LIVEKIT_API_KEY,
@@ -22,12 +23,23 @@ const {
 } = process.env;
 
 if (!LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) throw new Error("Configure a chave e o segredo do LiveKit.");
-const origin = new URL(APP_URL).origin;
+const publicAddress = new URL(APP_URL);
+const origin = publicAddress.origin;
+const originsByHost = new Map([[publicAddress.host, origin]]);
+if (APP_SECONDARY_URL) {
+  const secondary = new URL(APP_SECONDARY_URL);
+  if (secondary.protocol !== publicAddress.protocol) throw new Error("Os endereços do Sofá On precisam usar o mesmo protocolo.");
+  originsByHost.set(secondary.host, secondary.origin);
+}
 const mediaOrigin = new URL(LIVEKIT_URL).origin;
 const rooms = new RoomServiceClient(LIVEKIT_API_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, { requestTimeout: 5 });
 const app = express();
 const roomLimits = { emptyTimeout: 300, departureTimeout: 60, maxParticipants: 20 };
 let roomAllocation = Promise.resolve();
+
+function originFor(request) {
+  return originsByHost.get(request.get("Host")?.toLowerCase()) ?? origin;
+}
 
 app.disable("x-powered-by");
 app.set("trust proxy", Number(TRUST_PROXY_HOPS));
@@ -43,14 +55,14 @@ app.use((request, response, next) => {
 app.get("/healthz", (_request, response) => response.json({ status: "ok" }));
 app.use("/api", express.json({ limit: "2kb" }), (request, response, next) => {
   response.set("Cache-Control", "no-store");
-  if (request.get("Origin") && request.get("Origin") !== origin) {
+  if (request.get("Origin") && request.get("Origin") !== originFor(request)) {
     return response.status(403).json({ error: "Origem inválida." });
   }
   next();
 });
 
 const { permanentRooms, profileFor, participantAttributes } = mountAccounts(app, {
-  origin, clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, databaseFile: SOFA_PROFILE_DB,
+  origin, originFor, clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, databaseFile: SOFA_PROFILE_DB,
 });
 
 app.use("/api/rooms", rateLimit({
@@ -73,7 +85,7 @@ async function grant(code, mediaName, name, attributes, roomName) {
     room: mediaName, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true, canUpdateOwnMetadata: false,
     canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO],
   });
-  return { code, url: LIVEKIT_URL, token: await credentials.toJwt(), ...(roomName && { roomName }) };
+  return { code, url: LIVEKIT_URL, inviteUrl: `${origin}/?sala=${code}`, token: await credentials.toJwt(), ...(roomName && { roomName }) };
 }
 
 function serializeAllocation(action) {

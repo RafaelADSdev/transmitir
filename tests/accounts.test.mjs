@@ -18,12 +18,15 @@ async function appFor(context, enabled = true) {
   const server = app.listen(0, "127.0.0.1");
   context.after(() => new Promise(resolve => server.close(resolve)));
   await once(server, "listening");
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  const { port } = server.address();
+  const origin = `http://127.0.0.1:${port}`;
+  const secondary = `http://localhost:${port}`;
   const oauth = new OAuth2Client(clientId, "example-secret", `${origin}/auth/google/callback`);
   const claimsByCode = new Map();
-  oauth.getToken = async ({ code, codeVerifier }) => {
-    const { challenge, ...claims } = claimsByCode.get(code);
+  oauth.getToken = async ({ code, codeVerifier, redirect_uri }) => {
+    const { challenge, redirectUri, ...claims } = claimsByCode.get(code);
     assert.equal(createHash("sha256").update(codeVerifier).digest("base64url"), challenge);
+    assert.equal(redirect_uri, redirectUri);
     const now = Math.floor(Date.now() / 1000);
     const value = `${json({ alg: "RS256", kid: "test-key" })}.${json({
       iss: "https://accounts.google.com", aud: clientId, iat: now, exp: now + 3600, ...claims,
@@ -33,33 +36,35 @@ async function appFor(context, enabled = true) {
   oauth.getFederatedSignonCertsAsync = async () => ({ certs: { "test-key": publicKey } });
   const { participantAttributes } = mountAccounts(app, {
     origin, clientId: enabled ? clientId : "", clientSecret: "example-secret", databaseFile: ":memory:", oauthClient: oauth,
+    originFor: request => request.get("Host") === `localhost:${port}` ? secondary : origin,
   });
   app.post("/api/test-attributes", (request, response) => response.json(participantAttributes(request) ?? null));
-  function request(path, { method = "GET", cookie, body, contentType, from = origin } = {}) {
+  function request(path, { method = "GET", cookie, body, contentType, site = origin, from = site } = {}) {
     const headers = { Origin: from };
     if (cookie) headers.Cookie = cookie;
     if (body !== undefined) headers["Content-Type"] = contentType || "application/json";
-    return fetch(`${origin}${path}`, {
+    return fetch(`${site}${path}`, {
       method, headers, body: contentType || body === undefined ? body : JSON.stringify(body), redirect: "manual",
     });
   }
-  async function start(query = "") {
-    const result = await request(`/auth/google${query}`);
+  async function start(query = "", site = origin) {
+    const result = await request(`/auth/google${query}`, { site });
     assert.equal(result.status, 302);
     const google = new URL(result.headers.get("Location"));
     assert.equal(google.origin, "https://accounts.google.com");
     assert.equal(google.searchParams.get("code_challenge_method"), "S256");
     assert.equal(google.searchParams.get("scope"), "openid profile");
-    return { cookie: result.headers.getSetCookie()[0].split(";")[0], params: google.searchParams };
+    assert.equal(google.searchParams.get("redirect_uri"), `${site}/auth/google/callback`);
+    return { site, cookie: result.headers.getSetCookie()[0].split(";")[0], params: google.searchParams };
   }
   async function callback(attempt, { subject = "demo-123", code = subject, ...claims } = {}, cookie = attempt.cookie) {
     claimsByCode.set(code, {
       sub: subject, name: "Perfil de teste", nonce: attempt.params.get("nonce"),
-      challenge: attempt.params.get("code_challenge"), ...claims,
+      challenge: attempt.params.get("code_challenge"), redirectUri: attempt.params.get("redirect_uri"), ...claims,
     });
-    return request(`/auth/google/callback?${new URLSearchParams({ code, state: attempt.params.get("state") })}`, { cookie });
+    return request(`/auth/google/callback?${new URLSearchParams({ code, state: attempt.params.get("state") })}`, { cookie, site: attempt.site });
   }
-  return { request, start, callback };
+  return { request, start, callback, origin, secondary };
 }
 
 function getSession(response) {
@@ -179,4 +184,34 @@ test("a signed-in owner can keep one permanent room and update it without changi
   assert.equal((await request("/api/account", { method: "DELETE", cookie })).status, 204);
   const recreated = getSession(await callback(await start()));
   assert.deepEqual(await (await request(path, { cookie: recreated })).json(), { room: null });
+});
+
+test("both addresses keep their Google callback while sharing profiles and permanent rooms", async context => {
+  const { request, start, callback, origin, secondary } = await appFor(context);
+  const accepted = await callback(await start("?sala=432100", secondary));
+  assert.equal(accepted.headers.get("Location"), "/?sala=432100");
+  const cookie = getSession(accepted);
+  const update = { method: "PUT", site: secondary, cookie, body: { color: "roxo" } };
+  assert.equal((await request("/api/account/color", { ...update, from: origin })).status, 403);
+  assert.equal((await request("/api/account/color", update)).status, 200);
+
+  const saved = await request("/api/account/room", {
+    method: "PUT", site: secondary, cookie, body: { name: "Sala do perfil", password: "senha-da-sala" },
+  });
+  assert.equal(saved.status, 200);
+  const { room } = await saved.json();
+  assert.equal(room.inviteUrl, `${origin}/?sala=${room.code}`);
+
+  const mainCookie = getSession(await callback(await start()));
+  const { profile } = await (await request("/api/account", { cookie: mainCookie })).json();
+  assert.equal(profile.color, "roxo");
+  assert.deepEqual(await (await request("/api/account/room", { cookie: mainCookie })).json(), { room });
+
+  const issued = await request("/api/account/link", { method: "POST", cookie: mainCookie });
+  assert.equal(issued.status, 200);
+  const { code } = await issued.json();
+  const claimed = await request("/api/account/link/claim", { method: "POST", site: secondary, body: { code } });
+  assert.equal(claimed.status, 200);
+  const deviceRoom = await request("/api/account/room", { site: secondary, cookie: getSession(claimed) });
+  assert.deepEqual(await deviceRoom.json(), { room });
 });

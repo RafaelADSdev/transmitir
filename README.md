@@ -7,7 +7,7 @@
 Assistir junto, jogar junto, revisar código junto. Cada um transmite a própria tela,
 todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em destaque.
 
-[![Abrir no navegador](https://img.shields.io/badge/Abrir_no_navegador-grupo.srv1113578.stayx.cloud-155EEF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://grupo.srv1113578.stayx.cloud/)
+[![Abrir no navegador](https://img.shields.io/badge/Abrir_no_navegador-sofaon.vercuno.com.br-155EEF?style=for-the-badge&logo=googlechrome&logoColor=white)](https://sofaon.vercuno.com.br/)
 
 [![Windows](https://img.shields.io/badge/Windows_x64-Baixar_EXE-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Sofa-On-Windows-x64.exe)
 [![Android](https://img.shields.io/badge/Android_10+-Baixar_APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/RafaelADSdev/transmitir/raw/main/downloads/Sofa-On-Android.apk)
@@ -43,11 +43,11 @@ todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em d
 
 | Plataforma | Arquivo | Observação |
 | --- | --- | --- |
-| 🌐 **Navegador** | [grupo.srv1113578.stayx.cloud](https://grupo.srv1113578.stayx.cloud/) | Chrome, Edge ou Opera no PC. Nada para instalar. |
+| 🌐 **Navegador** | [sofaon.vercuno.com.br](https://sofaon.vercuno.com.br/) | Chrome, Edge ou Opera no PC. Nada para instalar. |
 | 🪟 **Windows 10/11 x64** | [`Sofa-On-Windows-x64.exe`](downloads/Sofa-On-Windows-x64.exe) | ~1 MB, usa o WebView2. Se o SmartScreen avisar, clique em **Mais informações → Executar assim mesmo** (o EXE não tem assinatura de código). |
 | 🤖 **Android 10+** | [`Sofa-On-Android.apk`](downloads/Sofa-On-Android.apk) | Transmite a tela do celular com captura nativa. Pode ser instalado por cima do APK anterior do Piik Grupo. |
 
-O endereço do Grupo e os links de convite continuam funcionando. Os instaladores de cada versão também ficam em [Releases](https://github.com/RafaelADSdev/transmitir/releases).
+O [endereço anterior](https://grupo.srv1113578.stayx.cloud/) continua abrindo as mesmas salas. Convites e códigos funcionam nos dois endereços. Os instaladores de cada versão também ficam em [Releases](https://github.com/RafaelADSdev/transmitir/releases).
 
 Confira a integridade com [`downloads/SHA256SUMS.txt`](downloads/SHA256SUMS.txt):
 
@@ -75,13 +75,15 @@ Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 
 Se o login estiver ativado, **Entrar com Google** salva uma cor para o nome e uma foto para o rosto do seu bonequinho. Abra **Meu perfil** para editar. Na entrada, você escolhe se quer usá-lo na sala. O código do convite continua preenchido depois do login.
 
+Se já usa o Google no endereço anterior, entre com a mesma conta no novo endereço para acessar seu perfil e sua sala permanente.
+
 No EXE e no APK, use **Conectar perfil Google**. Entre pelo navegador, abra **Meu perfil → Conta e dispositivos** e gere um código para colar no app. Ele expira em cinco minutos e só pode ser usado uma vez. No Android, a conexão fica na memória enquanto o app estiver aberto; suas preferências ficam salvas na conta.
 
 Em **Meu perfil → Minha sala permanente**, escolha o nome e a senha da sua sala. O dono entra pelo perfil sem digitar a senha. Os convidados podem participar com o código de 6 dígitos e a senha, mesmo quando o dono não estiver on-line. Compartilhe a senha separadamente do convite. Mudar o nome ou a senha mantém o código; a nova senha vale para novas entradas.
 
 Para ativar a opção no servidor:
 
-1. Na [Google Auth Platform](https://console.cloud.google.com/auth/clients), configure o app com público externo e crie um cliente OAuth do tipo **Aplicativo da Web**. Cadastre `https://grupo.srv1113578.stayx.cloud/auth/google/callback` como URI de redirecionamento autorizada. A página pública de privacidade fica em `/privacidade.html`.
+1. Na [Google Auth Platform](https://console.cloud.google.com/auth/clients), configure um cliente OAuth do tipo **Aplicativo da Web** com público externo. Autorize `https://sofaon.vercuno.com.br/auth/google/callback` e `https://grupo.srv1113578.stayx.cloud/auth/google/callback`. A página pública de privacidade fica em `/privacidade.html`.
 2. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no `.env` do servidor. Veja [`.env.example`](.env.example). O segredo fica no servidor.
 3. Recrie apenas `web`: `docker compose -p piik-grupo --env-file .env -f deploy/compose.yaml up -d --build --no-deps web`.
 

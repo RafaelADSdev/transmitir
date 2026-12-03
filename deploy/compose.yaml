@@ -5,7 +5,8 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: '8093'
-      APP_URL: https://grupo.srv1113578.stayx.cloud
+      APP_URL: https://sofaon.vercuno.com.br
+      APP_SECONDARY_URL: https://grupo.srv1113578.stayx.cloud
       LIVEKIT_URL: wss://grupo.srv1113578.stayx.cloud
       LIVEKIT_API_URL: http://media:7880
       LIVEKIT_API_KEY: piikgrupo
@@ -26,6 +27,10 @@ services:
       traefik.http.routers.piik-grupo.entrypoints: websecure
       traefik.http.routers.piik-grupo.tls.certresolver: le
       traefik.http.services.piik-grupo.loadbalancer.server.port: '8093'
+      traefik.http.routers.sofaon-vercuno.rule: 'Host(`sofaon.vercuno.com.br`)'
+      traefik.http.routers.sofaon-vercuno.entrypoints: websecure
+      traefik.http.routers.sofaon-vercuno.tls.certresolver: le
+      traefik.http.routers.sofaon-vercuno.service: piik-grupo
       # The old single-host address now opens the group call (temporary redirect; remove to restore).
       traefik.http.routers.piik-legacy.rule: 'Host(`piik.srv1113578.stayx.cloud`)'
       traefik.http.routers.piik-legacy.entrypoints: websecure

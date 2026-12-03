@@ -15,7 +15,7 @@ function App() {
   const [session, setSession] = useState(null);
   const [rejoin, setRejoin] = useState(null);
   const appearance = useTheme();
-  if (session) return <Call room={session.room} code={session.code} roomName={session.roomName}
+  if (session) return <Call room={session.room} code={session.code} roomName={session.roomName} inviteUrl={session.inviteUrl}
     appearance={appearance} leave={() => setSession(null)}
     onReconnect={async () => {
       // Leave first, or the server shows the old connection beside the new one until it times out.
@@ -76,7 +76,7 @@ function Lobby({ joined, rejoin }) {
       await room.connect(admission.url, admission.token);
       try { localStorage.setItem("piik-grupo.nome", name.trim()); } catch { /* Storage is optional. */ }
       joined({
-        room, code: admission.code, roomName: admission.roomName, name: name.trim(), guest,
+        room, code: admission.code, roomName: admission.roomName, inviteUrl: admission.inviteUrl, name: name.trim(), guest,
         password: !create && permanentRoomCode.test(roomCode) ? roomPassword : "",
       });
     } catch {

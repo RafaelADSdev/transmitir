@@ -198,7 +198,7 @@ function Sofas({ participants, local }) {
   </div>;
 }
 
-export function Call({ room, code, roomName, leave, onReconnect, appearance }) {
+export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appearance }) {
   const [, update] = useState(0);
   const [quality, setQuality] = useStored("piik-grupo.qualidade", defaultQuality);
   const [playback, setPlayback] = useStored("piik-grupo.reproducao", defaultPlayback);
@@ -418,10 +418,9 @@ export function Call({ room, code, roomName, leave, onReconnect, appearance }) {
   }
 
   async function copyInvite() {
-    const link = new URL("/", location.origin);
-    link.searchParams.set("sala", code);
+    const link = inviteUrl ?? new URL(`/?sala=${code}`, location.origin).href;
     try {
-      await navigator.clipboard.writeText(link.href);
+      await navigator.clipboard.writeText(link);
       setCopied(true);
     } catch {
       setNotice(`Passe o código ${code} para convidar alguém.`);
