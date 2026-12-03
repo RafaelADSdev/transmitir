@@ -71,6 +71,7 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     if (databaseFile !== ":memory:") mkdirSync(dirname(databaseFile), { recursive: true, mode: 0o700 });
     db = new DatabaseSync(databaseFile);
     db.exec(`
+    PRAGMA busy_timeout = 4000;
     PRAGMA journal_mode = WAL;
     PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS profiles (
@@ -78,7 +79,8 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
       displayName TEXT NOT NULL,
       color TEXT NOT NULL DEFAULT '',
       iconId TEXT UNIQUE,
-      icon BLOB
+      icon BLOB,
+      figureColor TEXT NOT NULL DEFAULT ''
     ) STRICT;
     CREATE TABLE IF NOT EXISTS sessions (
       hash TEXT PRIMARY KEY,
@@ -98,6 +100,12 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
       expires INTEGER NOT NULL
     ) STRICT;
     `);
+    transaction(() => {
+      const columns = db.prepare("PRAGMA table_info(profiles)").all();
+      if (!columns.some(column => column.name === "figureColor")) {
+        db.exec("ALTER TABLE profiles ADD COLUMN figureColor TEXT NOT NULL DEFAULT ''");
+      }
+    });
     permanentRooms = openPermanentRooms(db);
   } catch {
     db?.close();
@@ -109,10 +117,10 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
   const redirectFor = request => `${originFor(request)}/auth/google/callback`;
 
   const activeProfile = db.prepare(`
-    SELECT p.subject, p.displayName, p.color, p.iconId
+    SELECT p.subject, p.displayName, p.color, p.figureColor, p.iconId
     FROM profiles p JOIN sessions s ON p.subject = s.subject WHERE s.hash = ? AND s.expires > ?
   `);
-  const getProfile = db.prepare("SELECT displayName, color, iconId FROM profiles WHERE subject = ?");
+  const getProfile = db.prepare("SELECT displayName, color, figureColor, iconId FROM profiles WHERE subject = ?");
   const removeSession = db.prepare("DELETE FROM sessions WHERE hash = ?");
   const saveSession = db.prepare("INSERT INTO sessions(hash, subject, expires) VALUES (?, ?, ?)");
   const forgetAttempt = db.prepare("DELETE FROM google_attempts WHERE hash = ? RETURNING verifier, nonce, code, expires");
@@ -122,6 +130,7 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     ON CONFLICT(subject) DO UPDATE SET displayName = excluded.displayName
   `);
   const updateColor = db.prepare("UPDATE profiles SET color = ? WHERE subject = ?");
+  const updateFigureColor = db.prepare("UPDATE profiles SET figureColor = ? WHERE subject = ?");
   const updateIcon = db.prepare("UPDATE profiles SET iconId = ?, icon = ? WHERE subject = ?");
   const getIcon = db.prepare("SELECT icon FROM profiles WHERE iconId = ?");
   const removeProfile = db.prepare("DELETE FROM profiles WHERE subject = ?");
@@ -152,7 +161,9 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     return hash ? activeProfile.get(hash, Date.now()) : undefined;
   }
   function expose(profile) {
-    return profile ? { displayName: profile.displayName, color: profile.color, iconId: profile.iconId } : null;
+    if (!profile) return null;
+    const { displayName, color, figureColor, iconId } = profile;
+    return { displayName, color, figureColor, iconId };
   }
   function claimSession(request, subject) {
     const value = secret();
@@ -252,13 +263,15 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     next();
   }
 
-  app.put("/api/account/color", signedIn, (request, response) => {
+  const saveColor = statement => (request, response) => {
     const color = request.body?.color;
     if (color !== "" && !isNameColor(color)) return response.status(400).json({ error: "Escolha uma cor da lista." });
     const { subject } = response.locals.profile;
-    updateColor.run(color, subject);
+    statement.run(color, subject);
     return response.json({ profile: getProfile.get(subject) });
-  });
+  };
+  app.put("/api/account/color", signedIn, saveColor(updateColor));
+  app.put("/api/account/figure-color", signedIn, saveColor(updateFigureColor));
   app.put("/api/account/icon", signedIn, express.raw({ limit: iconBytes, type: "application/octet-stream", inflate: false }),
     (request, response) => {
       if (!Buffer.isBuffer(request.body) || request.body.length !== iconBytes) {
@@ -318,6 +331,7 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     if (!profile) return undefined;
     return {
       ...(profile.color ? { "sofa.color": profile.color } : {}),
+      ...(profile.figureColor ? { "sofa.figure": profile.figureColor } : {}),
       ...(profile.iconId ? { "sofa.icon": profile.iconId } : {}),
     };
   }

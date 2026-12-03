@@ -1,8 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ConnectionState, RoomEvent, Track } from "livekit-client";
-import { iconUrl } from "../profile.mjs";
 import { Brand, ThemeButton } from "./brand.jsx";
-import { nameColorStyle, Portrait, portraitOf } from "./profile.jsx";
+import { nameColorStyle, Portrait, portraitOf, SofaFigure } from "./profile.jsx";
 import {
   useStored, defaultQuality, defaultPlayback, captureConstraints, videoPublishOptions, audioPublishOptions,
   SenderSettings, PlaybackSettings,
@@ -158,24 +157,8 @@ function Tile({ tile, local, pinned, small, onPin, screenMuted, onToggleScreenSo
   </article>;
 }
 
-function Figure({ identity, iconId, className = "figure" }) {
-  const color = colorOf(identity);
-  const photo = iconUrl(iconId);
-  const faceClip = useId();
-  const [loaded, setLoaded] = useState(null);
-  return <svg className={className} viewBox="0 0 40 44" aria-hidden="true">
-    <path d="M5 44v-7a15 15 0 0 1 30 0v7z" fill={color} />
-    <circle cx="20" cy="12" r="10" fill={color} />
-    {(!photo || loaded !== photo) && <>
-      <circle cx="16.6" cy="11.5" r="1.5" fill="#15161b" />
-      <circle cx="23.4" cy="11.5" r="1.5" fill="#15161b" />
-    </>}
-    {photo && <>
-      <defs><clipPath id={faceClip}><circle cx="20" cy="12" r="10" /></clipPath></defs>
-      <image key={photo} href={photo} x="10" y="2" width="20" height="20" clipPath={`url(#${faceClip})`}
-        onLoad={() => setLoaded(photo)} onError={() => setLoaded(null)} />
-    </>}
-  </svg>;
+function Figure({ identity, profile, className }) {
+  return <SofaFigure iconId={profile.iconId} figureColor={profile.figureColor} defaultColor={colorOf(identity)} className={className} />;
 }
 
 function Sofas({ participants, local }) {
@@ -187,7 +170,7 @@ function Sofas({ participants, local }) {
         {participant === local && <i className="me-marker" aria-hidden="true" />}
         {participant.isSpeaking && <span className="seat-voice" aria-hidden="true"><i /><i /><i /></span>}
         {participant.isScreenShareEnabled && <span className="seat-live" title="Transmitindo"><Icon name="screen" size={12} /></span>}
-        <Figure identity={participant.identity} iconId={portraitOf(participant).iconId} />
+        <Figure identity={participant.identity} profile={portraitOf(participant)} />
         <span className="seat-name profile-name" title={labelOf(participant)}
           style={nameColorStyle(portraitOf(participant).color)}>{labelOf(participant)}</span>
         <span className="visually-hidden">
@@ -524,7 +507,7 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
         <div className="messages" role="log" aria-label="Mensagens da sala">
           {messages.length === 0 && <div className="chat-empty"><Icon name="chat" size={22} /><span>Sinta-se em casa. Diga olá.</span></div>}
           {messages.map(message => <div key={message.id} className="message">
-            <Figure className="message-avatar" identity={message.identity} iconId={message.profile.iconId} />
+            <Figure className="message-avatar" identity={message.identity} profile={message.profile} />
             <div><strong className="profile-name" style={nameColorStyle(message.profile.color)}>
               {message.mine ? `${message.author} (você)` : message.author}</strong>
               <time>{message.time.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time>
@@ -540,7 +523,7 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
       </> : <div className="voice">
         <ul className="voice-list">
           {participants.map(participant => <li key={participant.identity} className={participant.isSpeaking ? "speaking" : undefined}>
-            <Figure identity={participant.identity} iconId={portraitOf(participant).iconId} />
+            <Figure identity={participant.identity} profile={portraitOf(participant)} />
             <span className="voice-name profile-name" style={nameColorStyle(portraitOf(participant).color)}>
               {labelOf(participant)}{participant === local ? ", você" : ""}
               {participant.isScreenShareEnabled && <small>Transmitindo a tela</small>}</span>

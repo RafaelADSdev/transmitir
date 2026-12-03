@@ -479,11 +479,12 @@ input[type="range"] { width: 100%; min-width: 0; min-height: 22px; margin: 0; }
   background: linear-gradient(to bottom, var(--sofa-back) 60%, var(--sofa-base) 60%);
   box-shadow: 0 4px 0 -2px var(--sofa-arms);
 }
+.sofa:has(> .seat:only-child) { grid-template-columns: minmax(0, 1fr); }
 .sofa::before, .sofa::after { content: ""; position: absolute; bottom: 4px; width: 15px; height: 38px; border-radius: 8px; background: var(--sofa-arms); }
 .sofa::before { left: -6px; }
 .sofa::after { right: -6px; }
 .seat { position: relative; display: grid; align-content: end; justify-items: center; gap: 2px; padding-top: 5px; min-width: 0; }
-.seat .figure { width: 35px; }
+.seat .figure { width: 41px; }
 .seat.speaking .figure { outline: 2px solid var(--connected); outline-offset: 1px; border-radius: 50%; }
 .seat-voice {
   position: absolute; top: 3px; left: 5px; display: flex; align-items: center; justify-content: center; gap: 2px;

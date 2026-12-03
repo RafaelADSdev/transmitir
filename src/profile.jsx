@@ -1,9 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { iconSize, iconUrl, isNameColor, nameColors } from "../profile.mjs";
 import { isRoomCode } from "../room-rules.mjs";
 
 export function portraitOf(participant) {
-  return { color: participant.attributes?.["sofa.color"], iconId: participant.attributes?.["sofa.icon"] };
+  return {
+    color: participant.attributes?.["sofa.color"],
+    figureColor: participant.attributes?.["sofa.figure"],
+    iconId: participant.attributes?.["sofa.icon"],
+  };
 }
 
 export function nameColorStyle(color) {
@@ -20,6 +24,27 @@ function PortraitImage({ src, className, fallback }) {
 export function Portrait({ iconId, className, children }) {
   const src = iconUrl(iconId);
   return src ? <PortraitImage key={src} src={src} className={className} fallback={children} /> : children;
+}
+
+export function SofaFigure({ iconId, figureColor, defaultColor = "var(--accent)", className = "figure" }) {
+  const color = isNameColor(figureColor) ? nameColors[figureColor].figure : defaultColor;
+  const photo = iconUrl(iconId);
+  const faceClip = useId();
+  const [loaded, setLoaded] = useState(null);
+  const showFallback = !photo || loaded !== photo;
+  return <svg className={className} viewBox="0 0 40 44" aria-hidden="true">
+    <path d="M5 44v-7a15 15 0 0 1 30 0v7z" fill={color} />
+    <circle cx="20" cy="12" r="11" fill={color} />
+    {showFallback && <>
+      <circle cx="16.4" cy="11.5" r="1.5" fill="#15161b" />
+      <circle cx="23.6" cy="11.5" r="1.5" fill="#15161b" />
+    </>}
+    {photo && <>
+      <defs><clipPath id={faceClip}><circle cx="20" cy="12" r="11" /></clipPath></defs>
+      <image key={photo} href={photo} x="9" y="1" width="22" height="22" preserveAspectRatio="xMidYMid slice"
+        clipPath={`url(#${faceClip})`} onLoad={() => setLoaded(photo)} onError={() => setLoaded(null)} />
+    </>}
+  </svg>;
 }
 
 export function useAccount() {
@@ -87,23 +112,27 @@ export function useAccountAction() {
   return { working, run, feedback };
 }
 
-export function ProfileIdentity({ profile, name }) {
+export function ProfileIdentity({ profile, name, preview = false }) {
   const display = name.trim() || profile.displayName || "Seu nome";
   return <div className="account-identity">
-    <Portrait iconId={profile.iconId} className="account-avatar">
+    {preview ? <SofaFigure iconId={profile.iconId} figureColor={profile.figureColor} className="profile-figure" />
+      : <Portrait iconId={profile.iconId} className="account-avatar">
       <span className="account-avatar account-initial" aria-hidden="true">{Array.from(display)[0].toUpperCase()}</span>
-    </Portrait>
+    </Portrait>}
     <div><strong className="profile-name" style={nameColorStyle(profile.color)}>{display}</strong>
-      <p className="muted">Conta conectada</p></div>
+      <p className="muted">{preview ? "Prévia no sofá" : "Conta conectada"}</p></div>
   </div>;
 }
 
-export function ProfileColors({ color, disabled, onChange }) {
+export function ProfileColors({ color, figure = false, disabled, onChange }) {
   return <fieldset className="profile-colors" disabled={disabled}>
-    <legend>Cor do nome</legend>
-    {[["", "Padrão"], ...Object.entries(nameColors).map(([key, value]) => [key, value.label])].map(([key, label]) =>
-      <button type="button" key={key} className="profile-name" style={nameColorStyle(key)} aria-pressed={color === key}
-        onClick={() => onChange(key)}>{label}</button>
+    <legend>{figure ? "Cor do bonequinho" : "Cor do nome"}</legend>
+    {[["", { label: "Padrão" }], ...Object.entries(nameColors)].map(([key, tone]) =>
+      <button type="button" key={key} className={figure ? undefined : "profile-name"}
+        style={figure ? { "--figure-swatch": tone.figure } : nameColorStyle(key)}
+        aria-pressed={(color ?? "") === key} onClick={() => onChange(key)}>
+        {figure && <span className="figure-swatch" aria-hidden="true" />}{tone.label}
+      </button>
     )}
   </fieldset>;
 }
@@ -161,7 +190,7 @@ export function AccountPanel({ account, setProfile, name, roomCode, guest, setGu
         </form>
       </details>
     </> : <>
-      <p className="muted">Entre com Google para salvar a cor do seu nome e usar seu próprio ícone.</p>
+      <p className="muted">Entre com Google para personalizar seu nome e seu bonequinho.</p>
       <a className="google-sign-in" href={roomPending ? undefined : `/auth/google${hasRoomCode ? `?sala=${roomCode}` : ""}`}
         onClick={() => {
           try { sessionStorage.setItem("sofa-on.nome-rascunho", name); } catch { /* Storage is optional. */ }

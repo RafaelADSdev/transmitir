@@ -91,7 +91,7 @@ test("OAuth requires the originating cookie, single-use state, a verified audien
   assert.equal(replay.headers.get("Location"), "/?login=erro");
   assert.ok(!replay.headers.getSetCookie().some(value => value.startsWith("sofa_session=")));
   assert.deepEqual((await (await request("/api/account", { cookie })).json()).profile,
-    { displayName: "Perfil de teste", color: "", iconId: null });
+    { displayName: "Perfil de teste", color: "", figureColor: "", iconId: null });
   assert.equal((await callback(await start(), { nonce: "wrong" })).headers.get("Location"), "/?login=erro");
   assert.equal((await callback(await start(), { aud: "wrong" })).headers.get("Location"), "/?login=erro");
   const untrusted = await start("?sala=https://other.invalid");
@@ -141,6 +141,27 @@ test("profile updates are authorized and the Windows link is private and single-
   assert.equal((await (await request("/api/account", { cookie: secondSession })).json()).profile, null);
   assert.ok((await (await request("/api/account", { cookie: otherCookie })).json()).profile);
   assert.equal((await request(`/api/icons/${profile.iconId}`)).status, 404);
+});
+
+test("the figure has a saved color independent of the name and hidden for guests", async context => {
+  const { request, start, callback } = await appFor(context);
+  const cookie = getSession(await callback(await start()));
+  const figure = (color, session = cookie) => request("/api/account/figure-color", {
+    method: "PUT", cookie: session, body: { color },
+  });
+  assert.equal((await figure("verde", "")).status, 401);
+  assert.equal((await figure("#00ff00")).status, 400);
+  assert.equal((await figure("verde")).status, 200);
+  const named = await request("/api/account/color", { method: "PUT", cookie, body: { color: "roxo" } });
+  assert.deepEqual((await named.json()).profile,
+    { displayName: "Perfil de teste", color: "roxo", figureColor: "verde", iconId: null });
+
+  const otherSession = getSession(await callback(await start()));
+  const attributes = body => request("/api/test-attributes", { method: "POST", cookie: otherSession, body });
+  assert.deepEqual(await (await attributes({})).json(), { "sofa.color": "roxo", "sofa.figure": "verde" });
+  assert.equal(await (await attributes({ guest: true })).json(), null);
+  assert.equal((await figure("", otherSession)).status, 200);
+  assert.deepEqual(await (await attributes({})).json(), { "sofa.color": "roxo" });
 });
 
 test("expired Google attempts and device codes cannot start a session", async context => {

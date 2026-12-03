@@ -110,23 +110,26 @@ export function MyProfile({ profile, setProfile, name, goBack, enterRoom }) {
     <div className="profile-layout">
       <section className="profile-card profile-appearance" aria-labelledby="profile-appearance">
         <h2 id="profile-appearance">Como você aparece</h2>
-        <ProfileIdentity profile={profile} name={name} />
+        <ProfileIdentity profile={profile} name={name} preview />
         <ProfileColors color={profile.color} disabled={busy} onChange={color => void run(async () => {
           setProfile((await accountRequest("/color", "PUT", { color })).profile);
-        }, "Cor salva.")} />
-        <label>Ícone do perfil
+        }, "Cor do nome salva.")} />
+        <ProfileColors figure color={profile.figureColor} disabled={busy} onChange={color => void run(async () => {
+          setProfile((await accountRequest("/figure-color", "PUT", { color })).profile);
+        }, "Cor do bonequinho salva.")} />
+        <label>Foto do rosto
           <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event => {
             const input = event.currentTarget;
             const file = input.files?.[0];
             input.value = "";
             if (file) void run(async () => {
               setProfile((await accountRequest("/icon", "PUT", await iconPixels(file), true)).profile);
-            }, "Ícone salvo.");
+            }, "Foto salva.");
           }} />
         </label>
         {profile.iconId && <button type="button" disabled={busy} onClick={() => void run(async () => {
           setProfile((await accountRequest("/icon", "DELETE")).profile);
-        }, "Ícone removido.")}>Remover ícone</button>}
+        }, "Foto removida.")}>Remover foto</button>}
         {feedback}
       </section>
       <PermanentRoomCard displayName={displayName} enterRoom={enterRoom} />
