@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
@@ -45,16 +45,17 @@ async function appFor(context, enabled = true) {
     originFor: request => request.get("Host") === `localhost:${port}` ? secondary : origin,
   });
   app.post("/api/test-attributes", (request, response) => response.json(participantAttributes(request) ?? null));
-  function request(path, { method = "GET", cookie, body, contentType, site = origin, from = site } = {}) {
+  function request(path, { method = "GET", cookie, body, contentType, site = origin, from = site, fetchSite } = {}) {
     const headers = { Origin: from };
     if (cookie) headers.Cookie = cookie;
     if (body !== undefined) headers["Content-Type"] = contentType || "application/json";
+    if (fetchSite) headers["Sec-Fetch-Site"] = fetchSite;
     return fetch(`${site}${path}`, {
       method, headers, body: contentType || body === undefined ? body : JSON.stringify(body), redirect: "manual",
     });
   }
-  async function start(query = "", site = origin) {
-    const result = await request(`/auth/google${query}`, { site });
+  async function start(query = "", site = origin, path = "/auth/google", cookie) {
+    const result = await request(`${path}${query}`, { site, cookie, fetchSite: "none" });
     assert.equal(result.status, 302);
     const google = new URL(result.headers.get("Location"));
     assert.equal(google.origin, "https://accounts.google.com");
@@ -102,6 +103,73 @@ test("OAuth requires the originating cookie, single-use state, a verified audien
   assert.equal((await callback(await start(), { aud: "wrong" })).headers.get("Location"), "/?login=erro");
   const untrusted = await start("?sala=https://other.invalid");
   assert.equal((await callback(untrusted)).headers.get("Location"), "/");
+});
+
+test("Windows Google sign-in connects the existing profile once, using the Windows verifier", async context => {
+  const { request, start, callback, origin, secondary } = await appFor(context);
+  const browser = getSession(await callback(await start()));
+  await request("/api/account/figure-color", { method: "PUT", cookie: browser, body: { color: "verde" } });
+  const { room } = await (await request("/api/account/room", {
+    method: "PUT", cookie: browser, body: { name: "Sala no sofá", password: "senha-da-sala" },
+  })).json();
+
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const attempt = await start(`?port=50123&challenge=${challenge}`, secondary, "/auth/google/windows");
+  const otherTab = await start("?sala=5678", secondary, "/auth/google", attempt.cookie);
+  assert.notEqual(attempt.cookie.split("=")[0], otherTab.cookie.split("=")[0]);
+  assert.equal((await callback({ ...attempt, site: origin })).headers.get("Location"), "/?login=erro");
+  const accepted = await callback(attempt);
+  assert.equal(accepted.status, 303);
+  assert.ok(!accepted.headers.getSetCookie().some(value => value.startsWith("sofa_session=")));
+  const handoff = new URL(accepted.headers.get("Location"));
+  assert.equal(handoff.origin, "http://127.0.0.1:50123");
+  assert.equal(handoff.pathname, `/sofa-on/google/${challenge}`);
+  const ticket = handoff.searchParams.get("ticket");
+  assert.match(ticket, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await callback(attempt)).headers.get("Location"), "/?login=erro");
+  assert.equal((await callback(otherTab, { subject: "other-tab" })).headers.get("Location"), "/?sala=5678");
+
+  const path = "/api/account/windows/google";
+  const claim = { method: "POST", site: secondary, body: { ticket, verifier } };
+  assert.equal((await request(path, { ...claim, from: "https://other.invalid" })).status, 403);
+  const wrongVerifier = await request(path, { ...claim, body: { ticket, verifier: challenge } });
+  assert.equal(wrongVerifier.status, 401);
+  assert.deepEqual(wrongVerifier.headers.getSetCookie(), []);
+  assert.equal((await request(path, { method: "POST", body: claim.body })).status, 401);
+  const claims = await Promise.all([request(path, claim), request(path, claim)]);
+  assert.deepEqual(claims.map(result => result.status).sort(), [200, 401]);
+  const signedIn = claims.find(result => result.ok);
+  const cookie = getSession(signedIn);
+  assert.equal((await signedIn.json()).profile.figureColor, "verde");
+  assert.deepEqual(await (await request("/api/account/room", { cookie, site: secondary })).json(), { room });
+  assert.equal((await (await request("/api/account", { cookie: browser })).json()).profile.figureColor, "verde");
+});
+
+test("Windows Google sign-in rejects invalid redirects and expired tickets and reports cancellation", async context => {
+  const { request, start, callback } = await appFor(context);
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const path = "/auth/google/windows";
+  const query = `?port=50123&challenge=${challenge}`;
+  for (const port of ["0", "65536", "50123&port=50124", "50123%2F%2Fother.invalid"]) {
+    assert.equal((await request(`${path}?port=${port}&challenge=${challenge}`)).status, 400);
+  }
+  assert.equal((await request(path + query, { fetchSite: "cross-site" })).status, 400);
+
+  const cancelled = await start(query, undefined, path);
+  const denied = await request(`/auth/google/callback?error=access_denied&state=${cancelled.params.get("state")}`,
+    { cookie: cancelled.cookie, site: cancelled.site });
+  assert.equal(denied.headers.get("Location"), `http://127.0.0.1:50123/sofa-on/google/${challenge}?erro=1`);
+
+  let now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  const accepted = await callback(await start(query, undefined, path));
+  const ticket = new URL(accepted.headers.get("Location")).searchParams.get("ticket");
+  now += 6 * 60_000;
+  const expired = await request("/api/account/windows/google", { method: "POST", body: { ticket, verifier } });
+  assert.equal(expired.status, 401);
+  assert.deepEqual(expired.headers.getSetCookie(), []);
 });
 
 test("Android Google sign-in opens the existing profile and room and consumes its challenge only once", async context => {

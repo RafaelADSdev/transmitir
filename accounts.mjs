@@ -64,6 +64,7 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
   const prefix = secure ? "__Host-" : "";
   const sessionCookie = `${prefix}sofa_session`;
   const attemptCookie = `${prefix}sofa_google`;
+  const windowsAttemptCookie = `${prefix}sofa_google_windows`;
   const cookieOptions = { httpOnly: true, secure, sameSite: "lax", path: "/" };
   let db;
   let permanentRooms;
@@ -99,6 +100,15 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
       nonce TEXT NOT NULL,
       expires INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS windows_google_attempts (
+      hash TEXT PRIMARY KEY,
+      origin TEXT NOT NULL,
+      port INTEGER NOT NULL,
+      challenge TEXT NOT NULL,
+      ticketHash TEXT UNIQUE,
+      subject TEXT REFERENCES profiles(subject) ON DELETE CASCADE,
+      expires INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS app_links (
       sessionHash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,
       hash TEXT NOT NULL UNIQUE,
@@ -132,6 +142,16 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
   const saveAttempt = db.prepare("INSERT INTO google_attempts VALUES (?, ?, ?, ?, ?)");
   const saveAndroidAttempt = db.prepare("INSERT INTO android_google_attempts VALUES (?, ?, ?)");
   const takeAndroidAttempt = db.prepare("DELETE FROM android_google_attempts WHERE hash = ? AND expires > ? RETURNING nonce");
+  const saveWindowsAttempt = db.prepare(`
+    INSERT INTO windows_google_attempts(hash, origin, port, challenge, expires) VALUES (?, ?, ?, ?, ?)
+  `);
+  const getWindowsAttempt = db.prepare("SELECT origin, port, challenge, expires FROM windows_google_attempts WHERE hash = ?");
+  const removeWindowsAttempt = db.prepare("DELETE FROM windows_google_attempts WHERE hash = ?");
+  const saveWindowsTicket = db.prepare("UPDATE windows_google_attempts SET ticketHash = ?, subject = ?, expires = ? WHERE hash = ?");
+  const takeWindowsTicket = db.prepare(`
+    DELETE FROM windows_google_attempts WHERE ticketHash = ? AND challenge = ? AND origin = ? AND expires > ?
+    RETURNING subject
+  `);
   const saveGoogleProfile = db.prepare(`
     INSERT INTO profiles(subject, displayName) VALUES (?, ?)
     ON CONFLICT(subject) DO UPDATE SET displayName = COALESCE(NULLIF(excluded.displayName, ''), profiles.displayName)
@@ -147,7 +167,7 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     WHERE a.hash = ? AND a.expires > ? AND s.expires > ?
   `);
   const removeLink = db.prepare("DELETE FROM app_links WHERE hash = ?");
-  const cleanup = ["sessions", "google_attempts", "android_google_attempts", "app_links"]
+  const cleanup = ["sessions", "google_attempts", "android_google_attempts", "windows_google_attempts", "app_links"]
     .map(table => db.prepare(`DELETE FROM ${table} WHERE expires <= ?`));
   const cleanExpired = () => {
     try {
@@ -193,10 +213,13 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     }
     return account;
   }
-  function createGoogleSession(request, account) {
+  function saveGoogleIdentity(account) {
     const name = typeof account.name === "string" ? account.name.trim().slice(0, 32) : "";
+    saveGoogleProfile.run(account.sub, name);
+  }
+  function createGoogleSession(request, account) {
     return transaction(() => {
-      saveGoogleProfile.run(account.sub, name);
+      saveGoogleIdentity(account);
       return claimSession(request, account.sub);
     });
   }
@@ -227,42 +250,91 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     next();
   });
 
-  app.get("/auth/google", (request, response) => {
-    const code = isRoomCode(request.query.sala) ? request.query.sala : null;
-    if (request.get("Sec-Fetch-Site") === "cross-site") return lobby(response, code, true);
-    const earlier = cookieFrom(request, attemptCookie);
-    if (secretPattern.test(earlier ?? "")) forgetAttempt.get(sha(earlier));
+  function startGoogle(request, response, code, windows) {
+    const cookie = windows ? windowsAttemptCookie : attemptCookie;
+    const earlier = cookieFrom(request, cookie);
     const state = secret();
     const verifier = secret();
     const nonce = secret();
-    saveAttempt.run(sha(state), verifier, nonce, code, Date.now() + attemptLifetime);
-    response.cookie(attemptCookie, state, { ...cookieOptions, maxAge: attemptLifetime });
+    const hash = sha(state);
+    const expires = Date.now() + attemptLifetime;
+    transaction(() => {
+      if (secretPattern.test(earlier ?? "")) {
+        const earlierHash = sha(earlier);
+        if (forgetAttempt.get(earlierHash) && windows) removeWindowsAttempt.run(earlierHash);
+      }
+      saveAttempt.run(hash, verifier, nonce, code, expires);
+      if (windows) saveWindowsAttempt.run(hash, originFor(request), windows.port, windows.challenge, expires);
+    });
+    response.cookie(cookie, state, { ...cookieOptions, maxAge: attemptLifetime });
     return response.redirect(google.generateAuthUrl({
       scope: ["openid", "profile"], redirect_uri: redirectFor(request), state, nonce,
       prompt: "select_account", hl: "pt-BR", code_challenge: sha(verifier), code_challenge_method: "S256",
     }));
+  }
+
+  app.get("/auth/google", (request, response) => {
+    const code = isRoomCode(request.query.sala) ? request.query.sala : null;
+    if (request.get("Sec-Fetch-Site") === "cross-site") return lobby(response, code, true);
+    return startGoogle(request, response, code);
   });
+
+  app.get("/auth/google/windows", (request, response) => {
+    const { port, challenge } = request.query;
+    const site = request.get("Sec-Fetch-Site");
+    if ((site && site !== "none") || typeof port !== "string" || !/^[1-9]\d{3,4}$/.test(port) ||
+        Number(port) < 1024 || Number(port) > 65535 || typeof challenge !== "string" || !secretPattern.test(challenge)) {
+      return response.status(400).type("text").send("Abra o login pelo app Sofá On para Windows e tente novamente.");
+    }
+    return startGoogle(request, response, null, { port: Number(port), challenge });
+  });
+
+  function returnToWindows(response, { port, challenge }, ticket) {
+    const target = new URL(`http://127.0.0.1:${port}/sofa-on/google/${challenge}`);
+    if (ticket) target.searchParams.set("ticket", ticket);
+    else target.searchParams.set("erro", "1");
+    return response.redirect(303, target.href);
+  }
 
   app.get("/auth/google/callback", async (request, response) => {
     const { state, code } = request.query;
-    if (typeof state !== "string" || !secretPattern.test(state) || state !== cookieFrom(request, attemptCookie)) {
+    if (typeof state !== "string" || !secretPattern.test(state)) {
       return lobby(response, null, true);
     }
-    response.clearCookie(attemptCookie, cookieOptions);
-    const attempt = forgetAttempt.get(sha(state));
-    if (!attempt || attempt.expires <= Date.now() || typeof code !== "string" || !code || code.length > 2048) {
-      return lobby(response, attempt?.code, true);
-    }
+    const hash = sha(state);
+    const windows = getWindowsAttempt.get(hash);
+    const cookie = windows ? windowsAttemptCookie : attemptCookie;
+    if (state !== cookieFrom(request, cookie)) return lobby(response, null, true);
+    if (windows && windows.origin !== originFor(request)) return lobby(response, null, true);
+    response.clearCookie(cookie, cookieOptions);
+    const attempt = forgetAttempt.get(hash);
+    if (!attempt) return lobby(response, null, true);
+    const fail = () => {
+      if (!windows) return lobby(response, attempt.code, true);
+      removeWindowsAttempt.run(hash);
+      return returnToWindows(response, windows);
+    };
+    if (attempt.expires <= Date.now() || typeof code !== "string" || !code || code.length > 2048) return fail();
     try {
       const { tokens } = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: redirectFor(request) });
-      if (!tokens.id_token) return lobby(response, attempt.code, true);
+      if (!tokens.id_token) return fail();
       const account = await verifyGoogleAccount(tokens.id_token, attempt.nonce);
-      if (!account) return lobby(response, attempt.code, true);
+      if (!account) return fail();
+      if (windows) {
+        const now = Date.now();
+        if (windows.expires <= now) return fail();
+        const ticket = secret();
+        transaction(() => {
+          saveGoogleIdentity(account);
+          saveWindowsTicket.run(sha(ticket), account.sub, Math.min(windows.expires, now + linkLifetime), hash);
+        });
+        return returnToWindows(response, windows, ticket);
+      }
       setSession(response, createGoogleSession(request, account));
       return lobby(response, attempt.code);
     } catch {
       console.warn("Falha na autenticação com Google.");
-      return lobby(response, attempt.code, true);
+      return fail();
     }
   });
 
@@ -273,8 +345,23 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     next();
   }, limiter(60, 60_000));
   app.get("/api/account", (request, response) => response.json({
-    googleEnabled: true, ...(androidClientId && { androidGoogleEnabled: true }), profile: expose(profileFor(request)),
+    googleEnabled: true, windowsGoogleEnabled: true, ...(androidClientId && { androidGoogleEnabled: true }), profile: expose(profileFor(request)),
   }));
+
+  app.post("/api/account/windows/google", limiter(15, attemptLifetime), (request, response) => {
+    const { ticket, verifier } = request.body ?? {};
+    if (typeof ticket !== "string" || !secretPattern.test(ticket) || typeof verifier !== "string" || !secretPattern.test(verifier)) {
+      return response.status(400).json({ error: "O login do Google não pôde ser lido. Tente novamente." });
+    }
+    const connected = transaction(() => {
+      const result = takeWindowsTicket.get(sha(ticket), sha(verifier), originFor(request), Date.now());
+      if (!result) return null;
+      return { value: claimSession(request, result.subject), profile: getProfile.get(result.subject) };
+    });
+    if (!connected) return response.status(401).json({ error: "Não foi possível conectar sua conta Google. Tente novamente." });
+    setSession(response, connected.value);
+    return response.json({ profile: connected.profile });
+  });
 
   if (androidClientId) {
     app.use("/api/account/android", limiter(24, attemptLifetime));
