@@ -79,7 +79,7 @@ Se já usa o Google no endereço anterior, entre com a mesma conta no novo ender
 
 No Android, toque em **Fazer login com o Google** e escolha a conta no seletor do aparelho. Use a mesma conta do navegador para abrir seu perfil e sua sala permanente. A sessão permanece no aparelho até sair da conta ou expirar.
 
-No EXE, use **Conectar perfil Google**. Entre pelo navegador, abra **Meu perfil → Conta e dispositivos** e gere um código para colar no app. Ele expira em cinco minutos e só pode ser usado uma vez.
+No EXE, use **Conectar meu perfil Google**. Entre pelo navegador e abra **Meu perfil → Conta → Vincular app do Windows** para gerar um código de conexão. Ele expira em cinco minutos e só pode ser usado uma vez.
 
 Em **Meu perfil → Minha sala permanente**, escolha o nome e a senha da sua sala. No Android, o código de 6 dígitos aparece no início de **Meu perfil** depois de criar a sala, junto de **Copiar convite**. O dono entra pelo perfil sem digitar a senha. Os convidados podem participar com o código e a senha, mesmo quando o dono não estiver on-line. Compartilhe a senha separadamente do convite. Mudar o nome ou a senha mantém o código; a nova senha vale para novas entradas.
 
@@ -90,7 +90,7 @@ Para ativar a opção no servidor:
 3. Para o login nativo, crie também um cliente OAuth do tipo **Android** no mesmo projeto, com o pacote `tv.piik.grupo` e o SHA-1 do certificado que assina o APK. Preencha `GOOGLE_ANDROID_CLIENT_ID` com esse ID. O [Credential Manager](https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation) solicita um token para o cliente Web; o servidor valida a assinatura e uma tentativa de uso único.
 4. Recrie apenas `web`: `docker compose -p piik-grupo --env-file .env -f deploy/compose.yaml up -d --build --no-deps web`.
 
-O servidor segue o [fluxo OpenID Connect do Google](https://developers.google.com/identity/openid-connect/openid-connect#server-flow) com `openid profile`. O volume `profiles` guarda perfis, sessões e salas permanentes. A opção **Excluir perfil**, em **Conta e dispositivos**, apaga as cores, a foto e a sala permanente e encerra todas as sessões da conta. Sem as credenciais, a entrada por código e como visitante funciona normalmente.
+O servidor segue o [fluxo OpenID Connect do Google](https://developers.google.com/identity/openid-connect/openid-connect#server-flow) com `openid profile`. O volume `profiles` guarda perfis, sessões e salas permanentes. A opção **Excluir perfil**, em **Conta**, apaga as cores, a foto e a sala permanente e encerra todas as sessões da conta. Sem as credenciais, a entrada por código e como visitante funciona normalmente.
 
 ## 🧠 Como funciona
 

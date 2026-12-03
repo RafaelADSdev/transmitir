@@ -82,8 +82,8 @@ function PermanentRoomCard({ displayName, enterRoom }) {
 export function MyProfile({ profile, setProfile, name, goBack, enterRoom }) {
   const heading = useRef(null);
   const { working, run, feedback } = useAccountAction();
-  const devices = useAccountAction();
-  const busy = working || devices.working;
+  const accountActions = useAccountAction();
+  const busy = working || accountActions.working;
   const [linkCode, setLinkCode] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const displayName = name.trim() || profile.displayName || "Sofá On";
@@ -133,27 +133,32 @@ export function MyProfile({ profile, setProfile, name, goBack, enterRoom }) {
         {feedback}
       </section>
       <PermanentRoomCard displayName={displayName} enterRoom={enterRoom} />
-      <section className="profile-card profile-devices" aria-labelledby="profile-devices">
-        <h2 id="profile-devices">Conta e dispositivos</h2>
+      <section className="profile-card profile-account" aria-labelledby="profile-account">
+        <h2 id="profile-account">Conta</h2>
         <div className="account-actions">
-          {!desktop && <button type="button" disabled={busy} onClick={() => void devices.run(async () => {
-            setLinkCode((await accountRequest("/link", "POST")).code);
-          }, "Código válido por 5 minutos e para um único uso.")}>Gerar código para o app</button>}
-          <button type="button" disabled={busy} onClick={() => void devices.run(endSession("/session"), "")}>Sair da conta</button>
+          <button type="button" disabled={busy} onClick={() => void accountActions.run(endSession("/session"), "")}>Sair da conta</button>
           {!confirmDelete && <button type="button" className="account-danger" disabled={busy}
             onClick={() => setConfirmDelete(true)}>Excluir perfil</button>}
         </div>
-        {linkCode && <label>Código de conexão <input readOnly value={linkCode} onFocus={event => event.target.select()} /></label>}
         {confirmDelete && <>
           <p className="muted">Isso apaga seu perfil e sua sala permanente, e encerra as sessões do Sofá On.</p>
           <div className="account-actions">
             <button type="button" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancelar</button>
-            <button type="button" className="account-danger" disabled={busy} onClick={() => void devices.run(endSession(""), "")}>
+            <button type="button" className="account-danger" disabled={busy} onClick={() => void accountActions.run(endSession(""), "")}>
               Confirmar exclusão do perfil
             </button>
           </div>
         </>}
-        {devices.feedback}
+        {!desktop && <details className="account-details">
+          <summary>Vincular app do Windows</summary>
+          <div className="account-fields">
+            <button type="button" disabled={busy} onClick={() => void accountActions.run(async () => {
+              setLinkCode((await accountRequest("/link", "POST")).code);
+            }, "Código válido por 5 minutos e para um único uso.")}>Gerar código de conexão</button>
+            {linkCode && <label>Código de conexão <input readOnly value={linkCode} onFocus={event => event.target.select()} /></label>}
+          </div>
+        </details>}
+        {accountActions.feedback}
       </section>
     </div>
   </main>;

@@ -47,7 +47,7 @@ button.account-danger { color: var(--danger); }
 .profile-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  grid-template-areas: "appearance room" "devices room";
+  grid-template-areas: "appearance room" "account room";
   grid-template-rows: auto 1fr;
   align-items: start;
   gap: 16px;
@@ -65,7 +65,8 @@ button.account-danger { color: var(--danger); }
 .profile-card .account-fields { margin-top: 0; }
 .profile-appearance { grid-area: appearance; }
 .profile-room { grid-area: room; }
-.profile-devices { grid-area: devices; }
+.profile-account { grid-area: account; }
+.profile-account .account-details > .account-fields { margin-top: 10px; }
 .permanent-invite {
   display: grid;
   gap: 8px;
@@ -77,7 +78,7 @@ button.account-danger { color: var(--danger); }
 @media (max-width: 680px) {
   .profile-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "appearance" "room" "devices";
+    grid-template-areas: "appearance" "room" "account";
     grid-template-rows: auto;
   }
 }

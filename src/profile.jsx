@@ -178,7 +178,7 @@ export function AccountPanel({ account, setProfile, name, roomCode, guest, setGu
             setProfile(result.profile);
           }, "Perfil conectado.");
         }}>
-          <p className="muted">Abra o Sofá On no navegador, entre com Google e gere um código em Conta e dispositivos.</p>
+          <p className="muted">No navegador, entre com Google e abra Meu perfil → Conta → Vincular app do Windows para gerar o código.</p>
           <button type="button" disabled={disabled} onClick={() => void run(async () => {
             await navigator.clipboard.writeText(new URL(returnTo, location.origin).href);
           }, "Link copiado. Abra-o no navegador.")}>Copiar link para o navegador</button>
