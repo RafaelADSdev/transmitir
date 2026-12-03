@@ -22,6 +22,11 @@ internal class SofaApi {
 
     fun account(): JSONObject = request("/api/account")
 
+    fun setColor(color: String, forFigure: Boolean): JSONObject {
+        val path = if (forFigure) "/api/account/figure-color" else "/api/account/color"
+        return request(path, "PUT", JSONObject().put("color", color)).getJSONObject("profile")
+    }
+
     fun connect(code: String): JSONObject = request("/api/account/link/claim", "POST", JSONObject().put("code", code))
 
     fun signOut() {

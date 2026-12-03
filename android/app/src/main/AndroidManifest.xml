@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <application android:label="@string/app_name" android:icon="@mipmap/sofa_on"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/SofaOnTheme"
         android:allowBackup="false" android:usesCleartextTraffic="${piikCleartext}">
         <activity android:name=".MainActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"

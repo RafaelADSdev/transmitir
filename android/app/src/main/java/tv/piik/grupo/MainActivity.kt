@@ -12,25 +12,28 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
-import android.text.SpannableString
-import android.text.Spanned
+import android.text.TextUtils
 import android.text.method.PasswordTransformationMethod
-import android.text.style.ForegroundColorSpan
 import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -77,31 +80,39 @@ private data class Palette(
     val wall: Int,
     val surface: Int,
     val raised: Int,
+    val line: Int,
     val outline: Int,
     val text: Int,
     val muted: Int,
     val accent: Int,
     val onAccent: Int,
     val accentText: Int,
+    val accentSoft: Int,
     val error: Int,
+    val errorSoft: Int,
     val sofa: Int,
+    val cushion: Int,
     val arm: Int,
     val speaking: Int,
 )
 
 private val lightPalette = Palette(
-    wall = 0xfff3f6fc.toInt(), surface = Color.WHITE, raised = 0xffedf2fc.toInt(), outline = 0xff8b9bb9.toInt(),
-    text = 0xff14213c.toInt(), muted = 0xff51617c.toInt(), accent = 0xff155eef.toInt(), onAccent = Color.WHITE,
-    accentText = 0xff164ab6.toInt(), error = 0xffa72544.toInt(),
-    sofa = 0xffd5e3fd.toInt(), arm = 0xffa7c3fd.toInt(), speaking = 0xff087c58.toInt(),
+    wall = 0xfff8faff.toInt(), surface = Color.WHITE, raised = 0xffeef3fb.toInt(),
+    line = 0xffdce5f3.toInt(), outline = 0xff7f90ad.toInt(),
+    text = 0xff111c33.toInt(), muted = 0xff4f5e77.toInt(), accent = 0xff155eef.toInt(), onAccent = Color.WHITE,
+    accentText = 0xff164ab6.toInt(), accentSoft = 0xffe8f0ff.toInt(), error = 0xffa72544.toInt(), errorSoft = 0xffffeff3.toInt(),
+    sofa = 0xffdce8ff.toInt(), cushion = 0xffc8daff.toInt(), arm = 0xffa7c3fd.toInt(), speaking = 0xff087c58.toInt(),
 )
 
 private val darkPalette = Palette(
-    wall = 0xff0a090d.toInt(), surface = 0xff13111a.toInt(), raised = 0xff1d1929.toInt(), outline = 0xff756689.toInt(),
+    wall = 0xff0a090d.toInt(), surface = 0xff14111b.toInt(), raised = 0xff201a2b.toInt(),
+    line = 0xff362c44.toInt(), outline = 0xff85749a.toInt(),
     text = 0xfff5f0fd.toInt(), muted = 0xffb9aecb.toInt(), accent = 0xffa78bfa.toInt(), onAccent = 0xff170f26.toInt(),
-    accentText = 0xffd2c0ff.toInt(), error = 0xffffacbb.toInt(),
-    sofa = 0xff32234a.toInt(), arm = 0xff543c76.toInt(), speaking = 0xff73ddb6.toInt(),
+    accentText = 0xffd2c0ff.toInt(), accentSoft = 0xff281f3a.toInt(), error = 0xffffacbb.toInt(), errorSoft = 0xff361b29.toInt(),
+    sofa = 0xff32234a.toInt(), cushion = 0xff40305b.toInt(), arm = 0xff543c76.toInt(), speaking = 0xff73ddb6.toInt(),
 )
+
+private enum class ButtonTone { FILLED, TONAL, OUTLINE, QUIET, DANGER }
 
 class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -124,11 +135,18 @@ class MainActivity : ComponentActivity() {
     private var mixer: ScreenAudioCapturer? = null
     private var mixedTrack: LocalAudioTrack? = null
     private val players = mutableListOf<Pair<VideoTrack, TextureViewRenderer>>()
-    private val audioButtons = mutableMapOf<String, Button>()
+    private val audioButtons = mutableMapOf<String, ImageButton>()
     private var displayed = emptyList<Screen>()
     private var displayedSeats = emptyList<Seat>()
+    private val seatViews = mutableMapOf<Participant, Pair<SofaFigure, TextView>>()
 
+    private lateinit var root: FrameLayout
+    private lateinit var chrome: LinearLayout
+    private lateinit var toolbar: LinearLayout
+    private lateinit var scroll: ScrollView
     private lateinit var page: LinearLayout
+    private var dock: LinearLayout? = null
+    private var lobbySubmit: Button? = null
     private lateinit var status: TextView
     private lateinit var micButton: Button
     private lateinit var shareButton: Button
@@ -136,9 +154,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var backButton: Button
     private lateinit var sofas: LinearLayout
     private lateinit var sofaHeading: TextView
+    private lateinit var liveCount: TextView
     private lateinit var stage: LinearLayout
     private lateinit var chatLog: LinearLayout
     private lateinit var chatEmpty: TextView
+    private lateinit var chatScroll: ScrollView
+
+    private val regular by lazy { resources.getFont(R.font.geist) }
+    private val medium by lazy { Typeface.create(regular, 550, false) }
+    private val strong by lazy { Typeface.create(regular, 720, false) }
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val requested = microphoneRoom
@@ -183,6 +207,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (room != null) leave() else if (!connecting) backFromProfile?.invoke() ?: finish()
@@ -193,6 +218,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (::toolbar.isInitialized) adjustWidth()
         if (room != null && ::stage.isInitialized) renderScreens(displayed, force = true)
     }
 
@@ -222,25 +248,82 @@ class MainActivity : ComponentActivity() {
             text = value
             textSize = size
             setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
+            typeface = if (bold) strong else regular
+            includeFontPadding = false
+            setLineSpacing(dp(2).toFloat(), 1f)
         }
 
-    private fun button(title: String, primary: Boolean = false, action: () -> Unit) =
+    private fun heading(value: String, size: Float) = text(value, size, bold = true).apply {
+        letterSpacing = if (size >= 28f) -.035f else -.02f
+        ViewCompat.setAccessibilityHeading(this, true)
+    }
+
+    private fun feedback(value: String = "", color: Int = palette.muted) = text(value, 13f, color).apply {
+        visibility = if (value.isBlank()) View.GONE else View.VISIBLE
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        doAfterTextChanged { visibility = if (it.isNullOrBlank()) View.GONE else View.VISIBLE }
+    }
+
+    private fun buttonInk(tone: ButtonTone) = when (tone) {
+        ButtonTone.FILLED -> palette.onAccent
+        ButtonTone.DANGER -> palette.error
+        ButtonTone.TONAL, ButtonTone.QUIET -> palette.accentText
+        ButtonTone.OUTLINE -> palette.text
+    }
+
+    private fun buttonBackground(tone: ButtonTone, radius: Int = 13): Drawable {
+        val color = when (tone) {
+            ButtonTone.FILLED -> palette.accent
+            ButtonTone.TONAL -> palette.accentSoft
+            ButtonTone.DANGER -> palette.errorSoft
+            ButtonTone.OUTLINE -> palette.surface
+            ButtonTone.QUIET -> Color.TRANSPARENT
+        }
+        val border = palette.line.takeIf { tone == ButtonTone.OUTLINE }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), surface(palette.raised, radius))
+            addState(intArrayOf(android.R.attr.state_focused), surface(color, radius, palette.accent))
+            addState(intArrayOf(), surface(color, radius, border))
+        }
+        return RippleDrawable(ColorStateList.valueOf((buttonInk(tone) and 0x00ffffff) or 0x24000000), states,
+            surface(Color.WHITE, radius))
+    }
+
+    private fun button(title: String, primary: Boolean = false, tone: ButtonTone = if (primary) ButtonTone.FILLED else ButtonTone.TONAL,
+        icon: SofaIcon? = null, action: () -> Unit) =
         Button(this).apply {
             text = title
             isAllCaps = false
+            typeface = medium
+            textSize = 14f
+            includeFontPadding = false
+            letterSpacing = 0f
             minimumHeight = dp(48)
             minimumWidth = dp(48)
-            val ink = if (primary) palette.onAccent else palette.text
-            setTextColor(ink)
-            background = RippleDrawable(
-                ColorStateList.valueOf((ink and 0x00ffffff) or 0x22000000),
-                surface(if (primary) palette.accent else palette.raised),
-                null,
-            )
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            minHeight = dp(48)
+            minWidth = dp(48)
+            stateListAnimator = null
+            val ink = buttonInk(tone)
+            setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(palette.muted, ink)))
+            background = buttonBackground(tone)
+            gravity = Gravity.CENTER
+            compoundDrawablePadding = dp(7)
+            if (icon != null) setCompoundDrawablesRelativeWithIntrinsicBounds(icon.drawable(context, ink, 18), null, null, null)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener { action() }
         }
+
+    private fun iconButton(label: String, icon: SofaIcon, tone: ButtonTone = ButtonTone.TONAL,
+        action: (View) -> Unit) = ImageButton(this).apply {
+        setImageDrawable(icon.drawable(context, buttonInk(tone)))
+        contentDescription = label
+        tooltipText = label
+        minimumWidth = dp(48)
+        minimumHeight = dp(48)
+        background = buttonBackground(tone)
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        setOnClickListener(action)
+    }
 
     private fun LinearLayout.block(view: View, top: Int = 8) {
         addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
@@ -259,53 +342,92 @@ class MainActivity : ComponentActivity() {
             .setDuration(duration).setStartDelay(delay).setInterpolator(revealCurve).start()
     }
 
-    private fun basePage(toggleTheme: (() -> Unit)? = null) {
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
+    private fun card(color: Int = palette.surface) = column().apply {
+        background = surface(color, 20, palette.line)
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+    }
+
+    private fun adjustWidth() {
+        val edge = dp(16 + maxOf(0, (resources.configuration.screenWidthDp - 640) / 2))
+        toolbar.setPadding(edge, dp(5), edge, dp(7))
+        page.setPadding(edge, dp(10), edge, dp(20))
+        dock?.setPadding(edge, dp(5), edge, dp(7))
+    }
+
+    private fun basePage(title: String = getString(R.string.app_name), subtitle: String? = null, goBack: (() -> Unit)? = null,
+        actions: (LinearLayout.() -> Unit)? = null) {
+        dock = null
+        lobbySubmit = null
+        root = FrameLayout(this).apply {
             setBackgroundColor(palette.wall)
-            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
                 val bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime(),
                 )
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                chrome.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
             }
         }
-        page = column().apply { setPadding(dp(16), dp(14), dp(16), dp(24)) }
-        scroll.addView(page)
-        setContentView(scroll)
-        WindowCompat.getInsetsController(window, scroll).apply {
+        chrome = column()
+        root.addView(chrome, FrameLayout.LayoutParams(-1, -1))
+        toolbar = row()
+        if (goBack != null) {
+            toolbar.addView(iconButton("Voltar para a entrada", SofaIcon.BACK, ButtonTone.QUIET) { goBack() })
+        } else {
+            val mark = ImageView(this).apply {
+                setImageResource(R.drawable.sofa_mark)
+                setColorFilter(palette.onAccent)
+                background = surface(palette.accent, 12)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            toolbar.addView(mark, LinearLayout.LayoutParams(dp(38), dp(38)))
+        }
+        val identity = column()
+        identity.block(heading(title, if (subtitle == null) 22f else 19f), 0)
+        if (subtitle != null) identity.block(text(subtitle, 12f, palette.accentText, true).apply {
+            typeface = Typeface.MONOSPACE
+            letterSpacing = .045f
+        }, 3)
+        toolbar.addView(identity, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(10)
+            marginEnd = dp(10)
+        })
+        actions?.invoke(toolbar)
+        chrome.block(toolbar, 0)
+        page = column().apply { isFocusableInTouchMode = true }
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+            addView(page)
+        }
+        chrome.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        adjustWidth()
+        setContentView(root)
+        page.requestFocus()
+        WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
-        val header = row()
-        val mark = ImageView(this).apply {
-            setImageResource(R.drawable.sofa_mark)
-            setColorFilter(palette.onAccent)
-            background = surface(palette.accent, 12)
-        }
-        header.addView(mark, LinearLayout.LayoutParams(dp(40), dp(40)))
-        header.addView(text(getString(R.string.app_name), 22f, bold = true),
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
-        if (toggleTheme != null) {
-            val theme = button(if (dark) "Claro" else "Escuro", action = toggleTheme)
-            theme.contentDescription = if (dark) "Ativar modo claro" else "Ativar modo escuro"
-            header.addView(theme)
-        }
-        page.block(header, 0)
-        mark.reveal(offset = 4, duration = 220)
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun input(hint: String, type: Int, length: Int) = EditText(this).apply {
         this.hint = hint
         inputType = type
         setSingleLine(true)
+        typeface = regular
+        textSize = 15f
         filters = arrayOf(InputFilter.LengthFilter(length))
         setTextColor(palette.text)
         setHintTextColor(palette.muted)
-        background = surface(palette.surface, outline = palette.outline)
-        minimumHeight = dp(48)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), surface(palette.surface, 12, palette.accent))
+            addState(intArrayOf(), surface(palette.surface, 12, palette.outline))
+        }
+        textCursorDrawable?.setTint(palette.accent)
+        minimumHeight = dp(50)
+        setPadding(dp(13), dp(10), dp(13), dp(10))
     }
 
     private fun passwordInput(hint: String) =
@@ -316,7 +438,7 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun showLobby(draftName: String? = null, draftCode: String? = null, joining: Boolean = draftCode != null,
-        draftPassword: String = "") {
+        draftPassword: String = "", animateIntro: Boolean = true) {
         backFromProfile = null
         val prefs = getPreferences(Context.MODE_PRIVATE)
         dark = prefs.getBoolean(THEME_KEY, isSystemDark())
@@ -329,43 +451,73 @@ class MainActivity : ComponentActivity() {
             setText(draftCode)
         }
         val password = passwordInput("Senha da sala").apply { setText(draftPassword) }
-        val mode = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val stacked = resources.configuration.fontScale > 1.35f
+        val mode = RadioGroup(this).apply {
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            background = surface(palette.raised, 15)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            isBaselineAligned = false
+        }
         val createChoice = RadioButton(this)
         val joinChoice = RadioButton(this)
         for ((choice, label) in listOf(createChoice to "Criar sala", joinChoice to "Entrar com código")) {
             choice.id = View.generateViewId()
             choice.text = label
-            choice.setTextColor(palette.text)
-            choice.buttonTintList = ColorStateList.valueOf(palette.accent)
+            choice.textSize = 14f
+            choice.typeface = medium
+            choice.gravity = Gravity.CENTER
+            choice.includeFontPadding = false
+            choice.setButtonDrawable(null as Drawable?)
+            choice.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(palette.accentText, palette.muted)))
+            val selection = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), surface(palette.accentSoft, 11, palette.accent))
+                addState(intArrayOf(android.R.attr.state_checked), surface(palette.surface, 11, palette.line))
+                addState(intArrayOf(), surface(Color.TRANSPARENT, 11))
+            }
+            choice.background = RippleDrawable(ColorStateList.valueOf(palette.line), selection, surface(Color.WHITE, 11))
             choice.minimumHeight = dp(48)
-            mode.addView(choice, RadioGroup.LayoutParams(0, -2, 1f))
+            choice.setPadding(dp(8), dp(8), dp(8), dp(8))
+            mode.addView(choice, if (stacked) RadioGroup.LayoutParams(-1, -2) else RadioGroup.LayoutParams(0, -1, 1f))
         }
         basePage {
-            if (!connecting) {
-                prefs.edit().putBoolean(THEME_KEY, !dark).apply()
-                showLobby(name.text.toString(), code.text.toString(), mode.checkedRadioButtonId == joinChoice.id, password.text.toString())
-            }
+            val label = if (dark) "Ativar modo claro" else "Ativar modo escuro"
+            addView(iconButton(label, if (dark) SofaIcon.SUN else SofaIcon.MOON) { anchor ->
+                if (!connecting) {
+                    prefs.edit().putBoolean(THEME_KEY, !dark).apply()
+                    revealTheme(root, anchor) {
+                        showLobby(name.text.toString(), code.text.toString(), mode.checkedRadioButtonId == joinChoice.id,
+                            password.text.toString(), animateIntro = false)
+                        root
+                    }
+                }
+            })
         }
-        val heading = text("Puxa o sofá.", 37f, bold = true)
-        val intro = text("Reúna a galera, converse e veja várias telas na mesma sala.", 16f, palette.muted)
-        page.block(heading, 26)
-        page.block(intro, 5)
-        heading.reveal(duration = 330)
-        intro.reveal(duration = 300, delay = 55)
+        val hero = row().apply {
+            background = surface(palette.accentSoft, 24)
+            setPadding(dp(16), dp(17), dp(9), dp(17))
+        }
+        val introduction = column().apply {
+            block(heading("Puxa o sofá.", 32f), 0)
+            block(text("Chame a galera e assista junto.", 14f, palette.muted), 7)
+        }
+        hero.addView(introduction, LinearLayout.LayoutParams(0, -2, 1f))
+        if (!stacked) {
+            val artwork = LobbySofa(this, palette.accent, palette.arm, palette.cushion, palette.surface)
+            hero.addView(artwork, LinearLayout.LayoutParams(dp(111), dp(103)).apply { marginStart = dp(4) })
+            if (animateIntro) artwork.reveal(offset = 8, duration = 360)
+        }
+        page.block(hero, 0)
 
-        val form = column().apply {
-            background = surface(palette.surface, 22)
-            setPadding(dp(16), dp(18), dp(16), dp(18))
-        }
-        form.block(text("Sua próxima chamada", 22f, bold = true), 0)
-        form.block(text("Entre como visitante, só com seu nome.", 14f, palette.muted), 4)
-        form.block(mode, 12)
-        form.block(text("Seu nome", 14f, bold = true).apply { labelFor = name.id }, 10)
+        val form = card()
+        form.block(heading("Sua próxima chamada", 20f), 0)
+        form.block(mode, 13)
+        form.block(text("Seu nome", 13f, bold = true).apply { labelFor = name.id }, 14)
         form.block(name, 4)
-        val codeLabel = text("Código da sala", 14f, bold = true).apply { labelFor = code.id }
+        val codeLabel = text("Código da sala", 13f, bold = true).apply { labelFor = code.id }
         form.block(codeLabel, 12)
         form.block(code, 4)
-        val passwordLabel = text("Senha da sala", 14f, bold = true).apply { labelFor = password.id }
+        val passwordLabel = text("Senha da sala", 13f, bold = true).apply { labelFor = password.id }
         form.block(passwordLabel, 12)
         form.block(password, 4)
         fun refreshPassword() {
@@ -377,13 +529,14 @@ class MainActivity : ComponentActivity() {
             password.text.clear()
             refreshPassword()
         }
-        status = text("", 14f, palette.error)
+        status = feedback(color = palette.error)
         form.block(status)
         val submit = button("Criar sala", true) {
             val joinCode = code.text.toString().takeIf { mode.checkedRadioButtonId == joinChoice.id }
             enter(name.text.toString(), joinCode, password.text.toString().takeIf { joinCode?.length == 6 && it.isNotEmpty() })
         }
         form.block(submit, 12)
+        lobbySubmit = submit
         mode.setOnCheckedChangeListener { _, checked ->
             val hasCode = checked == joinChoice.id
             val visibility = if (hasCode) View.VISIBLE else View.GONE
@@ -395,10 +548,9 @@ class MainActivity : ComponentActivity() {
             if (!connecting) status.text = ""
         }
         mode.check(if (joining) joinChoice.id else createChoice.id)
-        page.block(form, 24)
-        form.reveal(duration = 320, delay = 95)
-        val account = column().apply { visibility = View.GONE }
-        form.block(account, 16)
+        page.block(form, 14)
+        val account = card().apply { visibility = View.GONE }
+        page.block(account, 14)
         val lobbyPage = page
         scope.launch {
             val response = withContext(Dispatchers.IO) { runCatching { api.account() }.getOrNull() }
@@ -421,19 +573,28 @@ class MainActivity : ComponentActivity() {
         if (profile != null) {
             val display = profile.optString("displayName")
             if (name.text.isBlank() && display.isNotBlank()) name.setText(display)
-            panel.block(text(if (display.isBlank()) "Perfil conectado" else "Perfil de $display", 15f, bold = true), 0)
+            val identity = row()
+            val figure = figure(profile.optString("figureColor"), profile.optString("iconId"))
+            identity.addView(figure, LinearLayout.LayoutParams(dp(36), dp(40)).apply { marginEnd = dp(10) })
+            val details = column()
+            details.block(text(display.ifBlank { "Perfil conectado" }, 16f, profileColor(profile.optString("color")), true), 0)
+            if (display.isNotBlank()) details.block(text("Conta conectada", 12f, palette.muted), 3)
+            identity.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+            panel.block(identity, 0)
             panel.block(CheckBox(this).apply {
                 text = "Usar meu perfil na sala"
+                typeface = regular
+                textSize = 13f
                 setTextColor(palette.text)
                 buttonTintList = ColorStateList.valueOf(palette.accent)
                 isChecked = useProfile
                 minimumHeight = dp(48)
                 setOnCheckedChangeListener { _, checked -> useProfile = checked }
-            })
+            }, 3)
             panel.block(button("Meu perfil") { if (!connecting) openProfile(profile) })
-            val feedback = text(notice, 13f, palette.muted)
+            val feedback = feedback(notice)
             lateinit var exit: Button
-            exit = button("Desconectar perfil") {
+            exit = button("Desconectar perfil", tone = ButtonTone.QUIET) {
                 exit.isEnabled = false
                 scope.launch {
                     val disconnected = withContext(Dispatchers.IO) { runCatching { api.signOut() }.isSuccess }
@@ -442,26 +603,28 @@ class MainActivity : ComponentActivity() {
                     exit.isEnabled = true
                 }
             }
-            panel.block(exit)
+            panel.block(exit, 2)
             panel.block(feedback, 4)
             return
         }
         val controls = column().apply { visibility = View.GONE }
+        panel.block(heading("Seu perfil", 17f), 0)
+        panel.block(text("Personalize o bonequinho com a conta Google.", 13f, palette.muted), 4)
         panel.block(button("Conectar perfil Google") {
             controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             if (controls.visibility == View.VISIBLE) controls.reveal(offset = 4)
-        }, 0)
+        }, 12)
         panel.block(controls)
         controls.block(text("No navegador, entre com Google e abra Meu perfil › Conta e dispositivos.", 13f, palette.muted), 2)
-        val feedback = text(notice, 13f, palette.muted)
-        controls.block(button("Abrir Sofá On no navegador") {
+        val feedback = feedback(notice)
+        controls.block(button("Abrir Sofá On no navegador", tone = ButtonTone.OUTLINE) {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.origin))) }
                 .onFailure { feedback.text = "Abra ${api.origin} no navegador." }
         })
         val code = input("Código de conexão", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 24)
         controls.block(code)
         lateinit var connect: Button
-        connect = button("Conectar") {
+        connect = button("Conectar", primary = true) {
             val value = code.text.toString().trim()
             if (value.length != 24) {
                 feedback.text = "Cole o código gerado no navegador."
@@ -481,31 +644,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         controls.block(connect)
-        controls.block(feedback, 4)
+        panel.block(feedback, 4)
     }
 
     private fun showMyProfile(name: String, profile: JSONObject, goBack: () -> Unit) {
         backFromProfile = goBack
-        basePage()
-        page.block(button("Voltar para a entrada", action = goBack), 20)
-        page.block(text("Meu perfil", 34f, bold = true), 14)
+        basePage("Meu perfil", goBack = goBack)
         val displayName = name.trim().ifBlank { profile.optString("displayName").ifBlank { "Sofá On" } }
-        page.block(text(displayName, 18f, profileColor(profile.optString("color")), true), 4)
-        page.block(button("Editar cor e ícone no navegador") {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.origin)))
-        })
+        showAppearance(displayName, profile)
 
-        val card = column().apply {
-            background = surface(palette.surface, 22)
-            setPadding(dp(16), dp(18), dp(16), dp(18))
-        }
-        card.block(text("Minha sala permanente", 22f, bold = true), 0)
-        card.block(text("Convidados usam o código fixo e a senha, mesmo sem conta.", 14f, palette.muted), 4)
+        val card = card()
+        card.block(heading("Minha sala permanente", 20f), 0)
+        card.block(text("Convidados usam o código fixo e a senha, mesmo sem conta.", 13f, palette.muted), 5)
         val settings = column()
         card.block(settings, 10)
-        val feedback = text("Carregando sua sala…", 14f, palette.muted)
+        val feedback = feedback("Carregando sua sala…")
         card.block(feedback)
-        page.block(card, 20)
+        page.block(card, 14)
         val profilePage = page
 
         fun renderSettings(saved: JSONObject?) {
@@ -514,13 +669,17 @@ class MainActivity : ComponentActivity() {
             fun setWorking(working: Boolean) { controls.forEach { it.isEnabled = !working } }
             if (saved != null) {
                 val code = saved.getString("code")
-                settings.block(text("Código fixo: $code", 17f, palette.accentText, true), 0)
-                settings.block(button("Copiar convite") {
+                settings.block(text(code, 24f, palette.accentText, true).apply {
+                    typeface = Typeface.MONOSPACE
+                    letterSpacing = .13f
+                    contentDescription = "Código fixo ${code.toList().joinToString(" ")}"
+                }, 0)
+                settings.block(button("Copiar convite", icon = SofaIcon.LINK) {
                     val clipboard = getSystemService(android.content.ClipboardManager::class.java)
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Convite da sala", saved.getString("inviteUrl")))
                     feedback.text = "Convite copiado. Envie a senha separadamente."
                 })
-                settings.block(button("Entrar na minha sala") {
+                settings.block(button("Entrar na minha sala", tone = ButtonTone.OUTLINE) {
                     showLobby(displayName, code)
                     enter(displayName, code, null)
                 }.also(controls::add))
@@ -553,8 +712,9 @@ class MainActivity : ComponentActivity() {
             }
             controls.add(save)
             settings.block(save)
-            if (saved != null) settings.block(button("Excluir sala") {
-                AlertDialog.Builder(this).setTitle("Excluir sala permanente?")
+            if (saved != null) settings.block(button("Excluir sala", tone = ButtonTone.DANGER) {
+                val dialogTheme = if (dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
+                AlertDialog.Builder(this, dialogTheme).setTitle("Excluir sala permanente?")
                     .setMessage("O código e o link desta sala deixarão de funcionar.")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Excluir") { _, _ ->
@@ -580,6 +740,88 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showAppearance(displayName: String, initialProfile: JSONObject) {
+        val appearance = card()
+        val preview = row().apply {
+            background = surface(palette.accentSoft, 15)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val body = figure(initialProfile.optString("figureColor"), initialProfile.optString("iconId"))
+        preview.addView(body, LinearLayout.LayoutParams(dp(57), dp(63)).apply { marginEnd = dp(14) })
+        val display = text(displayName, 19f, bold = true)
+        val caption = column().apply {
+            block(text("Prévia no sofá", 12f, palette.muted), 0)
+            block(display, 4)
+        }
+        preview.addView(caption, LinearLayout.LayoutParams(0, -2, 1f))
+        appearance.block(heading("Como você aparece", 20f), 0)
+        appearance.block(preview, 12)
+        val feedback = feedback()
+        val profilePage = page
+        var profile = initialProfile
+        var working = false
+        val choices = mutableListOf<Triple<Button, ProfileTone, Boolean>>()
+        fun refreshChoices() {
+            display.setTextColor(profileColor(profile.optString("color")))
+            body.bodyColor = figureColor(profile.optString("figureColor"))
+            for ((button, color, forFigure) in choices) {
+                val field = if (forFigure) "figureColor" else "color"
+                val selected = profile.optString(field) == color.key
+                button.isSelected = selected
+                ViewCompat.setStateDescription(button, if (selected) "Selecionada" else null)
+                button.background = buttonBackground(if (selected) ButtonTone.TONAL else ButtonTone.OUTLINE)
+                button.isEnabled = !working
+            }
+        }
+        fun choose(color: ProfileTone, forFigure: Boolean) {
+            if (working) return
+            working = true
+            feedback.text = ""
+            refreshChoices()
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { api.setColor(color.key, forFigure) } }
+                if (page !== profilePage) return@launch
+                working = false
+                result.onSuccess {
+                    profile = it
+                    feedback.setTextColor(palette.muted)
+                    feedback.text = if (forFigure) "Cor do bonequinho salva." else "Cor do nome salva."
+                }.onFailure {
+                    feedback.setTextColor(palette.error)
+                    feedback.text = (it as? SofaApi.RequestError)?.message ?: "Não foi possível salvar a cor."
+                }
+                refreshChoices()
+            }
+        }
+        val columns = if (resources.configuration.fontScale > 1.25f) 2 else 3
+        for (forFigure in listOf(false, true)) {
+            val group = if (forFigure) "Cor do bonequinho" else "Cor do nome"
+            appearance.block(heading(group, 14f), 16)
+            for (line in ProfileTone.entries.chunked(columns)) {
+                val row = row().apply { isBaselineAligned = false }
+                line.forEachIndexed { index, color ->
+                    val choice = button(color.label, tone = ButtonTone.OUTLINE) { choose(color, forFigure) }
+                    choice.contentDescription = "$group: ${color.label}"
+                    val swatch = surface(if (forFigure) figureColor(color.key) else profileColor(color.key), 8).apply {
+                        setBounds(0, 0, dp(10), dp(10))
+                    }
+                    choice.setCompoundDrawablesRelative(swatch, null, null, null)
+                    choice.setPadding(dp(8), dp(8), dp(8), dp(8))
+                    row.addView(choice, LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(6) })
+                    choices.add(Triple(choice, color, forFigure))
+                }
+                appearance.block(row, 6)
+            }
+        }
+        refreshChoices()
+        appearance.block(feedback, 6)
+        appearance.block(button("Trocar foto no navegador", tone = ButtonTone.QUIET) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.origin))) }
+                .onFailure { feedback.text = "Abra ${api.origin} no navegador." }
+        }, 9)
+        page.block(appearance, 0)
+    }
+
     private fun enter(name: String, code: String?, password: String?) {
         if (connecting || room != null) return
         if (name.isBlank() || (code != null && !code.matches(roomCodePattern))) {
@@ -590,6 +832,7 @@ class MainActivity : ComponentActivity() {
         connecting = true
         status.setTextColor(palette.muted)
         status.text = "Conectando…"
+        lobbySubmit?.isEnabled = false
         val guest = !useProfile
         scope.launch {
             val active = LiveKit.create(applicationContext, RoomOptions(adaptiveStream = true, dynacast = true))
@@ -624,75 +867,112 @@ class MainActivity : ComponentActivity() {
                 throw cancelled
             } catch (failure: Exception) {
                 if (room === active) releaseRoom() else active.release()
-                showLobby(name, code)
+                showLobby(name, code, draftPassword = password.orEmpty())
+                status.setTextColor(palette.error)
                 status.text = (failure as? SofaApi.RequestError)?.message
                     ?: "Não foi possível conectar à sala. Tente novamente."
             } finally {
                 connecting = false
+                lobbySubmit?.isEnabled = true
             }
         }
     }
 
     private fun showCall(code: String, roomName: String) {
-        basePage()
-        status = text("", 14f, palette.muted)
-        val roomBar = row()
-        val label = if (roomName.isBlank()) "Sala $code" else "$roomName\nCód. $code"
-        roomBar.addView(text(label, 16f, palette.accentText, true),
-            LinearLayout.LayoutParams(0, -2, 1f))
-        roomBar.addView(button("Copiar código") {
-            val clipboard = getSystemService(android.content.ClipboardManager::class.java)
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Código da sala", code))
-            status.text = "Código copiado."
-            status.reveal(offset = 4, duration = 180)
-        })
-        page.block(roomBar, 20)
-        roomBar.reveal(offset = 5, duration = 190)
-        page.block(text("Transmissões", 30f, bold = true), 14)
-        backButton = button("Voltar à grade") { focused = null; refresh() }
+        basePage(roomName.ifBlank { "Chamada em grupo" }, subtitle = "Sala $code") {
+            addView(iconButton("Copiar código da sala", SofaIcon.COPY) {
+                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Código da sala", code))
+                status.text = "Código copiado."
+            })
+        }
+        status = feedback()
+        val stageHeader = row()
+        stageHeader.addView(heading("Transmissões", 23f), LinearLayout.LayoutParams(0, -2, 1f))
+        liveCount = text("", 12f, palette.accentText, true).apply {
+            background = surface(palette.accentSoft, 12)
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+        }
+        stageHeader.addView(liveCount)
+        page.block(stageHeader, 4)
+        backButton = button("Voltar à grade", tone = ButtonTone.OUTLINE, icon = SofaIcon.BACK) { focused = null; refresh() }
         stage = column()
         page.block(backButton)
-        page.block(stage, 4)
-
-        micButton = button("Ligar microfone") { toggleMicrophone() }
-        shareButton = button("Compartilhar tela", true) { toggleShare() }
-        val controls = row()
-        controls.addView(shareButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-        controls.addView(micButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
-        page.block(controls, 14)
-        mixButton = button("Incluir som do aparelho") { toggleMix() }
+        page.block(stage, 10)
+        mixButton = button("Incluir som do aparelho", icon = SofaIcon.SOUND) { toggleMix() }
         page.block(mixButton)
         page.block(status)
 
-        val people = column().apply {
-            background = surface(palette.surface, 20)
-            setPadding(dp(14), dp(14), dp(14), dp(16))
-        }
-        sofaHeading = text("No sofá", 18f, bold = true)
+        sofaHeading = heading("No sofá", 20f)
         sofas = column()
-        people.block(sofaHeading, 0)
-        people.block(sofas, 5)
-        page.block(people, 12)
+        page.block(sofaHeading, 23)
+        page.block(sofas, 0)
 
-        val chat = column().apply {
-            visibility = View.GONE
-            background = surface(palette.surface, 20)
-            setPadding(dp(14), dp(12), dp(14), dp(14))
-        }
+        val chat = card().apply { visibility = View.GONE }
+        chat.block(heading("Bate-papo", 18f), 0)
         chatLog = column()
-        chatEmpty = text("Sinta-se em casa. Diga olá.", 14f, palette.muted)
+        chatEmpty = text("Sinta-se em casa. Diga olá.", 14f, palette.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(16), dp(12), dp(16))
+        }
         chatLog.block(chatEmpty, 0)
-        chat.block(chatLog)
-        val message = input("Mensagem", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 400)
-        chat.block(message)
-        chat.block(button("Enviar") { send(message) })
-        page.block(button("Bate-papo") {
+        chatScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isNestedScrollingEnabled = true
+            addView(chatLog)
+        }
+        chat.addView(chatScroll, LinearLayout.LayoutParams(-1, dp(146)).apply { topMargin = dp(8) })
+        val message = input("Mensagem", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, 400).apply {
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, action, _ ->
+                if (action != EditorInfo.IME_ACTION_SEND) false else { send(this); true }
+            }
+        }
+        val compose = row()
+        compose.addView(message, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        compose.addView(iconButton("Enviar", SofaIcon.SEND, ButtonTone.FILLED) { send(message) })
+        chat.block(compose, 10)
+        page.block(chat, 16)
+
+        shareButton = button("") { toggleShare() }
+        micButton = button("") { toggleMicrophone() }
+        lateinit var chatButton: Button
+        chatButton = button("") {
             val opening = chat.visibility != View.VISIBLE
             chat.visibility = if (opening) View.VISIBLE else View.GONE
-            if (opening) chat.reveal(offset = 5, duration = 190)
-        })
-        page.block(chat)
-        page.block(button("Sair da chamada") { leave() })
+            dockAction(chatButton, "Chat", if (opening) "Fechar bate-papo" else "Abrir bate-papo",
+                SofaIcon.CHAT, if (opening) ButtonTone.TONAL else ButtonTone.QUIET)
+            if (opening) scroll.post { scroll.smoothScrollTo(0, chat.top) }
+            else getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(message.windowToken, 0)
+        }
+        val leave = button("") { leave() }
+        dockAction(chatButton, "Chat", "Abrir bate-papo", SofaIcon.CHAT, ButtonTone.QUIET)
+        dockAction(leave, "Sair", "Sair da chamada", SofaIcon.LEAVE, ButtonTone.DANGER)
+        val controls = row().apply { isBaselineAligned = false }
+        listOf(shareButton, micButton, chatButton, leave).forEachIndexed { index, control ->
+            controls.addView(control, LinearLayout.LayoutParams(0, -1, if (index == 0) 1.55f else 1f).apply {
+                if (index > 0) marginStart = dp(6)
+            })
+        }
+        chrome.addView(View(this).apply { setBackgroundColor(palette.line) }, LinearLayout.LayoutParams(-1, dp(1)))
+        chrome.block(controls, 0)
+        dock = controls
+        adjustWidth()
+    }
+
+    private fun dockAction(button: Button, label: String, description: String, icon: SofaIcon, tone: ButtonTone) {
+        if (button.contentDescription == description) return
+        val ink = buttonInk(tone)
+        button.text = label
+        button.contentDescription = description
+        button.tooltipText = description
+        button.background = buttonBackground(tone)
+        button.setTextColor(ink)
+        button.setPadding(dp(4), dp(7), dp(4), dp(7))
+        button.compoundDrawablePadding = dp(3)
+        button.minimumHeight = dp(57)
+        button.textSize = 12f
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(null, icon.drawable(this, ink, 19), null, null)
     }
 
     private fun label(p: Participant) = p.name?.takeIf { it.isNotBlank() } ?: "Participante"
@@ -702,92 +982,86 @@ class MainActivity : ComponentActivity() {
     }
 
     private data class Seat(
-        val participant: Participant, val name: String, val local: Boolean, val presenting: Boolean, val speaking: Boolean,
-        val color: String?, val icon: String?,
+        val participant: Participant, val name: String, val color: String?, val figureColor: String?, val icon: String?,
     )
 
-    private fun profileColor(color: String?): Int = when (color) {
-        "azul" -> if (dark) 0xffaac1ff.toInt() else 0xff1949af.toInt()
-        "roxo" -> if (dark) 0xffd2b9ff.toInt() else 0xff6336ac.toInt()
-        "rosa" -> if (dark) 0xffffadc8.toInt() else 0xffa6235c.toInt()
-        "verde" -> if (dark) 0xff83e5bf.toInt() else 0xff086149.toInt()
-        "laranja" -> if (dark) 0xffffd09c.toInt() else 0xff90440d.toInt()
-        else -> palette.text
+    private fun profileColor(color: String?): Int {
+        val tone = ProfileTone.from(color)
+        return if (tone == ProfileTone.DEFAULT) palette.text else if (dark) tone.dark else tone.light
+    }
+
+    private fun figureColor(color: String?) = ProfileTone.from(color).figure.takeIf { it != 0 } ?: palette.accent
+
+    private fun figure(color: String?, icon: String?): SofaFigure {
+        val avatar = SofaFigure(this, figureColor(color), palette.speaking)
+        if (!icon.isNullOrBlank() && icon != "null") {
+            scope.launch {
+                val image = profileIcons.get(icon) ?: withContext(Dispatchers.IO) { runCatching { api.icon(icon) }.getOrNull() }
+                    ?.also { profileIcons.put(icon, it) }
+                if (image != null) avatar.setPhoto(image)
+            }
+        }
+        return avatar
     }
 
     private fun renderSofas(participants: List<Participant>, local: Participant) {
         val seats = participants.map {
-            Seat(it, label(it), it === local, it.isScreenShareEnabled, it.isSpeaking,
-                it.attributes["sofa.color"], it.attributes["sofa.icon"])
+            Seat(it, label(it), it.attributes["sofa.color"], it.attributes["sofa.figure"], it.attributes["sofa.icon"])
         }
-        val previous = displayedSeats
-        if (seats == previous) return
-        displayedSeats = seats
-        val count = seats.size
-        sofaHeading.text = "No sofá · $count"
-        sofas.removeAllViews()
-        for (pair in seats.chunked(2)) {
-            val couch = FrameLayout(this)
-            val cushions = row().apply {
-                background = surface(palette.sofa, 20)
-                setPadding(dp(16), dp(12), dp(16), dp(10))
-            }
-            for (seat in pair) {
-                val name = if (seat.local) "${seat.name} (você)" else seat.name
-                val activity = listOfNotNull(
-                    "Transmitindo".takeIf { seat.presenting },
-                    "Falando".takeIf { seat.speaking },
-                ).joinToString(" · ")
-                val chair = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
-                val avatar = FrameLayout(this).apply {
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                }
-                val shoulders = dp(13).toFloat()
-                val body = View(this).apply {
-                    background = surface(palette.accent).apply {
-                        cornerRadii = floatArrayOf(shoulders, shoulders, shoulders, shoulders, 0f, 0f, 0f, 0f)
-                    }
-                }
-                avatar.addView(body, FrameLayout.LayoutParams(dp(30), dp(20), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-                val face = FrameLayout(this).apply {
-                    background = surface(palette.accent, 12, outline = palette.speaking.takeIf { seat.speaking })
-                    clipToOutline = true
-                }
-                avatar.addView(face, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-                face.addView(text("••", 10f, palette.onAccent, true).apply {
+        if (seats != displayedSeats) {
+            val previous = displayedSeats
+            displayedSeats = seats
+            sofaHeading.text = "No sofá · ${seats.size}"
+            sofas.removeAllViews()
+            seatViews.clear()
+            for (pair in seats.chunked(2)) {
+                val couch = FrameLayout(this).apply { background = surface(palette.sofa, 22, palette.arm) }
+                val base = View(this).apply { background = surface(palette.cushion, 15) }
+                couch.addView(base, FrameLayout.LayoutParams(-1, dp(31), Gravity.BOTTOM).apply {
+                    setMargins(dp(7), 0, dp(7), dp(5))
+                })
+                val cushions = row().apply {
                     gravity = Gravity.CENTER
-                    letterSpacing = .22f
-                }, FrameLayout.LayoutParams(-1, -1))
-                seat.icon?.let { id ->
-                    scope.launch {
-                        val image = profileIcons.get(id) ?: withContext(Dispatchers.IO) { runCatching { api.icon(id) }.getOrNull() }
-                            ?.also { profileIcons.put(id, it) }
-                        if (image != null) {
-                            face.removeAllViews()
-                            face.addView(ImageView(this@MainActivity).apply {
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                setImageBitmap(image)
-                            }, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
-                        }
+                    setPadding(dp(22), dp(12), dp(22), dp(13))
+                }
+                for (seat in pair) {
+                    val chair = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+                    val avatar = figure(seat.figureColor, seat.icon)
+                    chair.addView(avatar, LinearLayout.LayoutParams(dp(49), dp(53)))
+                    chair.addView(text(seat.name, 13f, profileColor(seat.color), true).apply {
+                        gravity = Gravity.CENTER
+                        background = surface(palette.surface, 9)
+                        setPadding(dp(7), dp(3), dp(7), dp(3))
+                        setMaxLines(2)
+                        ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
+                    val activity = text("", 11f, palette.muted).apply {
+                        gravity = Gravity.CENTER
+                        minLines = 1
                     }
+                    chair.block(activity, 4)
+                    cushions.addView(chair, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        marginStart = dp(4); marginEnd = dp(4)
+                    })
+                    seatViews[seat.participant] = avatar to activity
+                    if (previous.none { it.participant === seat.participant }) chair.reveal(offset = -5, duration = 240)
                 }
-                chair.addView(avatar, LinearLayout.LayoutParams(dp(42), dp(44)))
-                chair.block(text(name, 13f, profileColor(seat.color), true).apply { gravity = Gravity.CENTER }, 5)
-                if (activity.isNotEmpty()) {
-                    chair.block(text(activity, 11f, palette.accentText).apply { gravity = Gravity.CENTER }, 2)
+                couch.addView(cushions, FrameLayout.LayoutParams(-1, -2))
+                for (edge in listOf(Gravity.START, Gravity.END)) {
+                    val arm = View(this).apply { background = surface(palette.arm, 9) }
+                    couch.addView(arm, FrameLayout.LayoutParams(dp(15), dp(41), edge or Gravity.BOTTOM).apply {
+                        setMargins(dp(5), 0, dp(5), dp(6))
+                    })
                 }
-                cushions.addView(chair, LinearLayout.LayoutParams(0, -2, 1f))
-                val earlier = previous.firstOrNull { it.participant === seat.participant }
-                if (earlier == null) chair.reveal(offset = -7, duration = 280)
-                else if (seat.speaking && !earlier.speaking) avatar.reveal(offset = 3, duration = 170)
+                sofas.block(couch, 9)
             }
-            if (pair.size == 1) cushions.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
-            couch.addView(cushions, FrameLayout.LayoutParams(-1, -2))
-            for (edge in listOf(Gravity.START, Gravity.END)) {
-                val arm = View(this).apply { background = surface(palette.arm, 9) }
-                couch.addView(arm, FrameLayout.LayoutParams(dp(14), dp(36), edge or Gravity.BOTTOM))
-            }
-            sofas.block(couch, 10)
+        }
+        for ((person, views) in seatViews) {
+            val (avatar, caption) = views
+            avatar.speaking = person.isSpeaking
+            val label = listOfNotNull("Você".takeIf { person === local }, "Ao vivo".takeIf { person.isScreenShareEnabled },
+                "Falando".takeIf { person.isSpeaking }).joinToString(" · ")
+            if (caption.text.toString() != label) caption.text = label
         }
     }
 
@@ -803,13 +1077,21 @@ class MainActivity : ComponentActivity() {
         val mic = local.isMicrophoneEnabled
         val sharing = local.isScreenShareEnabled
         if ((!mic || !sharing) && mixer != null) stopMix()
-        micButton.text = if (mic) "Mutar microfone" else "Ligar microfone"
+        dockAction(micButton, "Mic", if (mic) "Desligar microfone" else "Ligar microfone",
+            if (mic) SofaIcon.MIC else SofaIcon.MIC_OFF, if (mic) ButtonTone.TONAL else ButtonTone.QUIET)
         micButton.isEnabled = !changingMic
-        shareButton.text = if (sharing) "Parar transmissão" else "Compartilhar tela"
+        dockAction(shareButton, if (sharing) "Parar" else "Transmitir", if (sharing) "Parar transmissão" else "Compartilhar tela",
+            if (sharing) SofaIcon.SCREEN_STOP else SofaIcon.SCREEN, if (sharing) ButtonTone.DANGER else ButtonTone.FILLED)
         shareButton.isEnabled = !changingShare
         mixButton.visibility = if (mic && sharing) View.VISIBLE else View.GONE
         mixButton.text = if (mixer == null) "Incluir som do aparelho na voz" else "Desligar som do aparelho"
         backButton.visibility = if (focused == null) View.GONE else View.VISIBLE
+        val countLabel = when (available.size) {
+            0 -> "Sem telas"
+            1 -> "1 ao vivo"
+            else -> "${available.size} ao vivo"
+        }
+        if (liveCount.text.toString() != countLabel) liveCount.text = countLabel
         renderSofas(participants, local)
         active.remoteParticipants.values.forEach { participant ->
             val screenId = available.find { it.participant === participant }?.id
@@ -819,7 +1101,14 @@ class MainActivity : ComponentActivity() {
         }
         renderScreens(if (focused == null) available else available.filter { it.id == focused })
         audioButtons.forEach { (id, button) ->
-            button.text = if (screenSound == id) "Silenciar tela" else "Ouvir tela"
+            val enabled = screenSound == id
+            val description = if (enabled) "Silenciar tela" else "Ouvir tela"
+            if (button.contentDescription != description) {
+                button.contentDescription = description
+                button.tooltipText = description
+                val icon = if (enabled) SofaIcon.SOUND else SofaIcon.SOUND_OFF
+                button.setImageDrawable(icon.drawable(this, palette.accentText))
+            }
         }
     }
 
@@ -832,24 +1121,35 @@ class MainActivity : ComponentActivity() {
         displayed = screens
         val active = room ?: return
         if (screens.isEmpty()) {
-            val empty = text("Nenhuma tela ao vivo.\nAs transmissões da sala aparecem aqui.", 16f, palette.muted).apply {
-                gravity = Gravity.CENTER
-                background = surface(palette.surface, 20)
-                setPadding(dp(16), dp(38), dp(16), dp(38))
+            val empty = card(palette.raised).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(16), dp(17), dp(16), dp(18))
             }
-            stage.block(empty, 12)
-            if (!force) empty.reveal()
+            val icon = ImageView(this).apply {
+                setImageDrawable(SofaIcon.SCREEN.drawable(this@MainActivity, palette.accentText, 24))
+                background = surface(palette.accentSoft, 16)
+                scaleType = ImageView.ScaleType.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            empty.addView(icon, LinearLayout.LayoutParams(dp(48), dp(48)))
+            empty.block(text("Nenhuma tela ao vivo", 16f, bold = true).apply { gravity = Gravity.CENTER }, 9)
+            empty.block(text("As telas compartilhadas aparecem aqui.", 13f, palette.muted).apply { gravity = Gravity.CENTER }, 5)
+            stage.block(empty, 0)
             return
         }
-        val columns = if (screens.size == 1) 1 else 2
-        val height = (resources.displayMetrics.widthPixels - dp(32)) / columns * 9 / 16
+        val columns = if (screens.size == 1 || resources.configuration.screenWidthDp < 360) 1 else 2
         for (pair in screens.chunked(columns)) {
-            val row = row()
-            for (screen in pair) {
-                val tile = column().apply { background = surface(palette.surface); clipToOutline = true }
-                val picture = FrameLayout(this).apply {
+            val row = row().apply { gravity = Gravity.TOP }
+            for ((index, screen) in pair.withIndex()) {
+                val tile = column().apply {
+                    background = surface(palette.surface, 15, palette.line)
+                    clipToOutline = true
+                }
+                val author = label(screen.participant)
+                val picture = StreamFrame(this).apply {
                     setBackgroundColor(Color.BLACK)
-                    contentDescription = "Tela de ${label(screen.participant)}"
+                    contentDescription = if (focused == screen.id) "Voltar à grade" else "Ampliar tela de $author"
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                     setOnClickListener {
                         focused = if (focused == screen.id) null else screen.id
                         refresh()
@@ -865,24 +1165,28 @@ class MainActivity : ComponentActivity() {
                     track.addRenderer(renderer)
                     players.add(track to renderer)
                 }
-                tile.addView(picture, LinearLayout.LayoutParams(-1, height))
-                tile.block(button(if (focused == screen.id) label(screen.participant) else "Ampliar: ${label(screen.participant)}") {
-                    focused = if (focused == screen.id) null else screen.id
-                    refresh()
-                }, 0)
+                tile.addView(picture, LinearLayout.LayoutParams(-1, -2))
+                val details = row().apply { setPadding(dp(10), dp(3), dp(4), dp(3)); minimumHeight = dp(52) }
+                details.addView(text("Tela de $author", 12f, bold = true).apply {
+                    setMaxLines(2)
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, -2, 1f))
                 if (screen.participant !== active.localParticipant) {
-                    val sound = button(if (screenSound == screen.id) "Silenciar tela" else "Ouvir tela") {
+                    val enabled = screenSound == screen.id
+                    val sound = iconButton(if (enabled) "Silenciar tela" else "Ouvir tela",
+                        if (enabled) SofaIcon.SOUND else SofaIcon.SOUND_OFF, ButtonTone.QUIET) {
                         screenSound = if (screenSound == screen.id) null else screen.id
                         refresh()
                     }
                     audioButtons[screen.id] = sound
-                    tile.block(sound, 0)
+                    details.addView(sound)
                 }
-                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
+                tile.block(details, 0)
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { if (index > 0) marginStart = dp(8) })
                 if (layoutChanged) tile.reveal(offset = 5, duration = 180)
             }
-            if (pair.size < columns) row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
-            stage.block(row)
+            if (pair.size < columns) row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f).apply { marginStart = dp(8) })
+            stage.block(row, if (stage.childCount == 0) 0 else 8)
         }
     }
 
@@ -990,14 +1294,21 @@ class MainActivity : ComponentActivity() {
         chatLog.removeView(chatEmpty)
         if (chatLog.childCount >= 40) chatLog.removeViewAt(0)
         val author = label(participant)
-        val message = text("", 14f).apply {
-            text = SpannableString("$author: $content").apply {
-                setSpan(ForegroundColorSpan(profileColor(participant.attributes["sofa.color"])),
-                    0, author.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
+        val own = participant === room?.localParticipant
+        val message = column().apply {
+            background = surface(if (own) palette.accentSoft else palette.raised, 12)
+            setPadding(dp(11), dp(8), dp(11), dp(8))
+            block(text(if (own) "$author (você)" else author, 12f, profileColor(participant.attributes["sofa.color"]), true), 0)
+            block(text(content, 13f), 3)
         }
-        chatLog.block(message)
-        if (chatLog.isShown) message.reveal(offset = 4, duration = 150)
+        chatLog.addView(message, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(6)
+            if (own) marginStart = dp(24) else marginEnd = dp(24)
+        })
+        if (chatLog.isShown) {
+            chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+            message.reveal(offset = 4, duration = 150)
+        }
     }
 
     private fun send(field: EditText) {
@@ -1035,6 +1346,7 @@ class MainActivity : ComponentActivity() {
         microphoneRoom = null
         displayed = emptyList()
         displayedSeats = emptyList()
+        seatViews.clear()
         changingMic = false
         changingShare = false
     }

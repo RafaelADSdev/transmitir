@@ -2,4 +2,9 @@
 <resources>
     <string name="app_name">Sofá On</string>
     <color name="launcher_background">#A78BFA</color>
+    <style name="SofaOnTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
 </resources>

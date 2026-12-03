@@ -60,7 +60,7 @@ Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 1. **Abra** o site, o EXE ou o APK e digite seu nome.
 2. Um de vocês clica em **Criar sala** e manda o código de 4 dígitos. No site ou no EXE, clique no código da sala para copiar o convite.
 3. Escolha **Entrar com código**. Digite o código e, se for uma sala permanente, a senha. No navegador, o convite já preenche o código.
-4. Clique em **Transmitir minha tela** (**Compartilhar tela** no Android). Se outra pessoa também transmitir, as duas telas aparecem na grade.
+4. Clique em **Transmitir minha tela** (**Transmitir** na barra inferior do Android). Se outra pessoa também transmitir, as duas telas aparecem na grade.
 5. Clique numa tela para ampliar; **Voltar à grade** para ver todas. **Microfone**, **Câmera** e **Qualidade e áudio** ficam logo abaixo do palco; o ⚙️ de cada tela abre as configurações de reprodução.
 
 > 💡 **Dica de áudio:** no seletor do navegador, deixe marcada a opção de compartilhar o áudio.
@@ -73,7 +73,7 @@ Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 
 ## Perfil com Google
 
-Se o login estiver ativado, **Entrar com Google** salva uma cor para o nome e uma foto para o rosto do seu bonequinho. Abra **Meu perfil** para editar. Na entrada, você escolhe se quer usá-lo na sala. O código do convite continua preenchido depois do login.
+Se o login estiver ativado, **Meu perfil** deixa você escolher a cor do nome e a cor do bonequinho separadamente. A foto aparece redonda, só no rosto. No Android, você pode ajustar as duas cores no app; para trocar a foto, use **Meu perfil** no navegador. Na entrada, você escolhe se quer usar o perfil na sala.
 
 Se já usa o Google no endereço anterior, entre com a mesma conta no novo endereço para acessar seu perfil e sua sala permanente.
 
@@ -87,7 +87,7 @@ Para ativar a opção no servidor:
 2. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no `.env` do servidor. Veja [`.env.example`](.env.example). O segredo fica no servidor.
 3. Recrie apenas `web`: `docker compose -p piik-grupo --env-file .env -f deploy/compose.yaml up -d --build --no-deps web`.
 
-O servidor segue o [fluxo OpenID Connect do Google](https://developers.google.com/identity/openid-connect/openid-connect#server-flow) com `openid profile`. O volume `profiles` guarda perfis, sessões e salas permanentes. A opção **Excluir perfil**, em **Conta e dispositivos**, apaga cor, ícone e a sala permanente e encerra todas as sessões da conta. Sem as credenciais, a entrada por código e como visitante funciona normalmente.
+O servidor segue o [fluxo OpenID Connect do Google](https://developers.google.com/identity/openid-connect/openid-connect#server-flow) com `openid profile`. O volume `profiles` guarda perfis, sessões e salas permanentes. A opção **Excluir perfil**, em **Conta e dispositivos**, apaga as cores, a foto e a sala permanente e encerra todas as sessões da conta. Sem as credenciais, a entrada por código e como visitante funciona normalmente.
 
 ## 🧠 Como funciona
 
