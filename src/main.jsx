@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Room } from "livekit-client";
 import "@fontsource-variable/geist";
@@ -7,17 +7,20 @@ import "./motion.css";
 import "./profile.css";
 import { Call } from "./call.jsx";
 import { Brand, SofaArt, ThemeButton, useTheme } from "./brand.jsx";
+import { MyProfile } from "./my-profile.jsx";
 import { AccountPanel, useAccount } from "./profile.jsx";
+import { isRoomCode, permanentRoomCode, roomPasswordMax } from "../room-rules.mjs";
 
 function App() {
   const [session, setSession] = useState(null);
   const [rejoin, setRejoin] = useState(null);
   const appearance = useTheme();
-  if (session) return <Call {...session} appearance={appearance} leave={() => setSession(null)}
+  if (session) return <Call room={session.room} code={session.code} roomName={session.roomName}
+    appearance={appearance} leave={() => setSession(null)}
     onReconnect={async () => {
       // Leave first, or the server shows the old connection beside the new one until it times out.
       await session.room.disconnect().catch(() => {});
-      setRejoin({ name: session.name, code: session.code, guest: session.guest });
+      setRejoin({ name: session.name, code: session.code, guest: session.guest, password: session.password });
       setSession(null);
     }} />;
   return <div className="lobby">
@@ -38,20 +41,23 @@ function Lobby({ joined, rejoin }) {
   const [code, setCode] = useState(() => {
     const invite = new URLSearchParams(location.search).get("sala");
     if (rejoin) return rejoin.code;
-    return /^[1-9]\d{3}$/.test(invite ?? "") ? invite : "";
+    return isRoomCode(invite) ? invite : "";
   });
+  const [password, setPassword] = useState(rejoin?.password ?? "");
   const [mode, setMode] = useState(() => code ? "join" : "create");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [account, setProfile] = useAccount();
   const [guest, setGuest] = useState(rejoin?.guest ?? false);
+  const [showProfile, setShowProfile] = useState(false);
+  const profileButton = useRef(null);
   const profileName = account?.profile?.displayName;
   useEffect(() => { if (profileName) setName(previous => previous || profileName); }, [profileName]);
 
-  async function enter(create) {
+  async function enter(create, roomCode = code, roomPassword = password) {
     if (pending) return;
-    if (!name.trim() || (!create && !/^[1-9]\d{3}$/.test(code))) {
-      setError(create ? "Digite seu nome para criar a sala." : "Digite seu nome e o código de quatro dígitos.");
+    if (!name.trim() || (!create && !isRoomCode(roomCode))) {
+      setError(create ? "Digite seu nome para criar a sala." : "Digite seu nome e o código de quatro ou seis dígitos.");
       return;
     }
     setPending(true);
@@ -59,7 +65,8 @@ function Lobby({ joined, rejoin }) {
     const room = new Room({ adaptiveStream: true, dynacast: true });
     try {
       const response = await fetch(create ? "/api/rooms" : "/api/rooms/join", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, code, guest }),
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, code: roomCode, guest, ...(!create && roomPassword && { password: roomPassword }) }),
       });
       const admission = await response.json();
       if (!response.ok) {
@@ -68,7 +75,10 @@ function Lobby({ joined, rejoin }) {
       }
       await room.connect(admission.url, admission.token);
       try { localStorage.setItem("piik-grupo.nome", name.trim()); } catch { /* Storage is optional. */ }
-      joined({ room, code: admission.code, name: name.trim(), guest });
+      joined({
+        room, code: admission.code, roomName: admission.roomName, name: name.trim(), guest,
+        password: !create && permanentRoomCode.test(roomCode) ? roomPassword : "",
+      });
     } catch {
       await room.disconnect();
       setError("Não foi possível conectar à sala. Tente novamente.");
@@ -78,6 +88,19 @@ function Lobby({ joined, rejoin }) {
   }
 
   useEffect(() => { if (rejoin) void enter(false); }, []);
+
+  if (showProfile && account?.profile) return <MyProfile profile={account.profile} setProfile={setProfile} name={name}
+    goBack={() => {
+      setShowProfile(false);
+      requestAnimationFrame(() => profileButton.current?.focus());
+    }}
+    enterRoom={ownedCode => {
+      setCode(ownedCode);
+      setMode("join");
+      setPassword("");
+      setShowProfile(false);
+      void enter(false, ownedCode, "");
+    }} />;
 
   return <main className="entry">
     <section className="lobby-intro" aria-labelledby="lobby-title">
@@ -107,8 +130,16 @@ function Lobby({ joined, rejoin }) {
             onChange={event => setName(event.target.value)} disabled={pending} />
         </label>
         {mode === "join" && <label>Código da sala
-          <input className="join-code" inputMode="numeric" autoComplete="off" maxLength={4}
-            placeholder="1234" value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ""))} disabled={pending} />
+          <input className="join-code" inputMode="numeric" autoComplete="off" maxLength={6}
+            placeholder="4 ou 6 dígitos" value={code} onChange={event => {
+              setCode(event.target.value.replace(/\D/g, ""));
+              setPassword("");
+              setError("");
+            }} disabled={pending} />
+        </label>}
+        {mode === "join" && permanentRoomCode.test(code) && <label>Senha da sala
+          <input type="password" autoComplete="current-password" maxLength={roomPasswordMax} value={password}
+            onChange={event => setPassword(event.target.value)} disabled={pending} />
         </label>}
         {error && <p role="alert" className="error">{error}</p>}
         <button className="primary entry-submit" type="submit" disabled={pending}>
@@ -119,7 +150,7 @@ function Lobby({ joined, rejoin }) {
         </button>
       </form>
       <AccountPanel account={account} setProfile={setProfile} name={name} roomCode={mode === "join" ? code : ""}
-        guest={guest} setGuest={setGuest} roomPending={pending} />
+        guest={guest} setGuest={setGuest} roomPending={pending} openProfile={() => setShowProfile(true)} profileButton={profileButton} />
       <nav className="entry-legal" aria-label="Informações do serviço">
         <a href="/privacidade.html">Privacidade</a>
         <a href="/privacidade.html#termos">Termos de uso</a>

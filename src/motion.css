@@ -27,7 +27,7 @@
   .theme-button svg, .code-box[data-copied] svg { animation: icon-in 220ms var(--motion-settle) backwards; }
   .entry-submit svg { transition: translate 160ms var(--motion-out); }
   .entry-submit:hover:not(:disabled) svg { translate: 3px 0; }
-  .entry-card[aria-busy="true"] .entry-submit svg { animation: connecting 850ms linear infinite; }
+  .entry-form[aria-busy="true"] .entry-submit svg { animation: connecting 850ms linear infinite; }
   .actions button[aria-busy="true"] svg { animation: status-in 300ms var(--motion-out) backwards; }
 
   .lobby-intro h1 { animation: reveal 390ms var(--motion-out) backwards; }

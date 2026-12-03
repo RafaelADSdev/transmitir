@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { ConnectionState, RoomEvent, Track } from "livekit-client";
+import { iconUrl } from "../profile.mjs";
 import { Brand, ThemeButton } from "./brand.jsx";
 import { nameColorStyle, Portrait, portraitOf } from "./profile.jsx";
 import {
@@ -159,13 +160,22 @@ function Tile({ tile, local, pinned, small, onPin, screenMuted, onToggleScreenSo
 
 function Figure({ identity, iconId, className = "figure" }) {
   const color = colorOf(identity);
-  return <Portrait iconId={iconId} className={className}>
-    <svg className={className} viewBox="0 0 40 44" aria-hidden="true">
-      <circle cx="20" cy="12" r="9" fill={color} />
-      <circle cx="16.6" cy="11.5" r="1.5" fill="#15161b" /><circle cx="23.4" cy="11.5" r="1.5" fill="#15161b" />
-      <path d="M5 44v-7a15 15 0 0 1 30 0v7z" fill={color} />
-    </svg>
-  </Portrait>;
+  const photo = iconUrl(iconId);
+  const faceClip = useId();
+  const [loaded, setLoaded] = useState(null);
+  return <svg className={className} viewBox="0 0 40 44" aria-hidden="true">
+    <path d="M5 44v-7a15 15 0 0 1 30 0v7z" fill={color} />
+    <circle cx="20" cy="12" r="10" fill={color} />
+    {(!photo || loaded !== photo) && <>
+      <circle cx="16.6" cy="11.5" r="1.5" fill="#15161b" />
+      <circle cx="23.4" cy="11.5" r="1.5" fill="#15161b" />
+    </>}
+    {photo && <>
+      <defs><clipPath id={faceClip}><circle cx="20" cy="12" r="10" /></clipPath></defs>
+      <image key={photo} href={photo} x="10" y="2" width="20" height="20" clipPath={`url(#${faceClip})`}
+        onLoad={() => setLoaded(photo)} onError={() => setLoaded(null)} />
+    </>}
+  </svg>;
 }
 
 function Sofas({ participants, local }) {
@@ -188,7 +198,7 @@ function Sofas({ participants, local }) {
   </div>;
 }
 
-export function Call({ room, code, leave, onReconnect, appearance }) {
+export function Call({ room, code, roomName, leave, onReconnect, appearance }) {
   const [, update] = useState(0);
   const [quality, setQuality] = useStored("piik-grupo.qualidade", defaultQuality);
   const [playback, setPlayback] = useStored("piik-grupo.reproducao", defaultPlayback);
@@ -316,7 +326,7 @@ export function Call({ room, code, leave, onReconnect, appearance }) {
   const audibleScreens = screens.filter(screen => screen.sound && screen.participant !== local && !mutedScreens.has(screen.key)
     && (!pinned || pinned.kind !== "screen" || pinned.key === screen.key));
   const title = pinned ? (pinned.kind === "screen" ? `Tela de ${labelOf(pinned.participant)}` : labelOf(pinned.participant))
-    : screens.length ? "Transmissões" : "Sala de chamada";
+    : roomName || (screens.length ? "Transmissões" : "Sala de chamada");
   const subtitle = pinned ? "Em destaque só para você."
     : tiles.length ? "Clique numa tela para ampliar só para você." : "Qualquer pessoa na sala pode compartilhar a tela.";
 

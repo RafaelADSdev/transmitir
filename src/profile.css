@@ -1,4 +1,7 @@
 .account-panel { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.account-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.account-summary > button { white-space: nowrap; }
+.account-summary > button span { margin-inline-start: 4px; color: var(--accent-text); }
 .account-identity { display: flex; gap: 10px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .account-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; }
 .account-initial { background: var(--accent-soft); color: var(--accent-text); font-weight: 750; }
@@ -6,7 +9,7 @@
 .account-check input { width: 16px; height: 16px; accent-color: var(--accent); }
 .account-details summary { cursor: pointer; color: var(--accent-text); font-size: 13.5px; font-weight: 650; }
 .account-fields { display: grid; gap: 10px; margin-top: 10px; }
-.account-fields input[type="file"] { padding-inline: 8px; font-size: 12px; }
+.profile-card input[type="file"] { padding-inline: 8px; font-size: 12px; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 button.account-danger { color: var(--danger); }
 .profile-colors { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
@@ -34,3 +37,45 @@ button.account-danger { color: var(--danger); }
 :root[data-theme="dark"] .profile-name { color: var(--profile-dark, var(--text)); }
 :root .tile-name .profile-name, :root .danmaku .profile-name { color: var(--profile-dark, inherit); }
 .profile-portrait { height: auto; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
+
+.profile-page { width: min(100%, 960px); margin-inline: auto; padding: clamp(20px, 5vw, 48px) clamp(16px, 4vw, 36px); }
+.profile-back span { margin-inline-end: 5px; }
+.profile-page-heading { margin-block: 22px; }
+.profile-page-heading p { margin-top: 6px; }
+.profile-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  grid-template-areas: "appearance room" "devices room";
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 16px;
+}
+.profile-card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface);
+}
+.profile-card header p { margin-top: 4px; }
+.profile-card .account-fields { margin-top: 0; }
+.profile-appearance { grid-area: appearance; }
+.profile-room { grid-area: room; }
+.profile-devices { grid-area: devices; }
+.permanent-invite {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.permanent-invite strong { display: block; color: var(--accent-text); font-size: 21px; font-variant-numeric: tabular-nums; letter-spacing: .16em; }
+@media (max-width: 680px) {
+  .profile-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "appearance" "room" "devices";
+    grid-template-rows: auto;
+  }
+}

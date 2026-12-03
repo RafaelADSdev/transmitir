@@ -1,12 +1,14 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateSync } from "node:zlib";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { OAuth2Client } from "google-auth-library";
+import { mountPermanentRoomSettings, openPermanentRooms } from "./permanent-rooms.mjs";
 import { iconSize, iconUrl, isNameColor } from "./profile.mjs";
+import { isRoomCode } from "./room-rules.mjs";
 
 const attemptLifetime = 10 * 60_000;
 const linkLifetime = 5 * 60_000;
@@ -14,7 +16,6 @@ const sessionLifetime = 30 * 24 * 60 * 60_000;
 const iconBytes = iconSize * iconSize * 4;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const linkPattern = /^[A-Za-z0-9_-]{24}$/;
-const roomCodePattern = /^[1-9]\d{3}$/;
 const sha = value => createHash("sha256").update(value).digest("base64url");
 const secret = () => randomBytes(32).toString("base64url");
 
@@ -52,22 +53,21 @@ function encodeIcon(pixels) {
 }
 
 export function mountAccounts(app, { origin, clientId, clientSecret, databaseFile, oauthClient }) {
-  function disabled() {
+  function disabled(permanentRooms = null) {
     app.get("/api/account", (_request, response) => response.json({ googleEnabled: false, profile: null }));
-    return () => undefined;
+    return { permanentRooms, profileFor: () => undefined, participantAttributes: () => undefined };
   }
-  if (!clientId || !clientSecret) return disabled();
-
   const address = new URL(origin);
   const secure = address.protocol === "https:";
-  if (!secure && !["localhost", "127.0.0.1", "[::1]"].includes(address.hostname)) return disabled();
+  const googleEnabled = clientId && clientSecret && (secure || ["localhost", "127.0.0.1", "[::1]"].includes(address.hostname));
+  if (!googleEnabled && (databaseFile === ":memory:" || !existsSync(databaseFile))) return disabled();
   const prefix = secure ? "__Host-" : "";
   const sessionCookie = `${prefix}sofa_session`;
   const attemptCookie = `${prefix}sofa_google`;
   const cookieOptions = { httpOnly: true, secure, sameSite: "lax", path: "/" };
   const redirectUri = `${origin}/auth/google/callback`;
-  const google = oauthClient ?? new OAuth2Client({ clientId, clientSecret, redirectUri, transporterOptions: { timeout: 8000 } });
   let db;
+  let permanentRooms;
   try {
     if (databaseFile !== ":memory:") mkdirSync(dirname(databaseFile), { recursive: true, mode: 0o700 });
     db = new DatabaseSync(databaseFile);
@@ -99,11 +99,14 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
       expires INTEGER NOT NULL
     ) STRICT;
     `);
+    permanentRooms = openPermanentRooms(db);
   } catch {
     db?.close();
     console.warn("Não foi possível abrir o armazenamento de perfis.");
     return disabled();
   }
+  if (!googleEnabled) return disabled(permanentRooms);
+  const google = oauthClient ?? new OAuth2Client({ clientId, clientSecret, redirectUri, transporterOptions: { timeout: 8000 } });
 
   const activeProfile = db.prepare(`
     SELECT p.subject, p.displayName, p.color, p.iconId
@@ -188,7 +191,7 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
   });
 
   app.get("/auth/google", (request, response) => {
-    const code = typeof request.query.sala === "string" && roomCodePattern.test(request.query.sala) ? request.query.sala : null;
+    const code = isRoomCode(request.query.sala) ? request.query.sala : null;
     if (request.get("Sec-Fetch-Site") === "cross-site") return lobby(response, code, true);
     const earlier = cookieFrom(request, attemptCookie);
     if (secretPattern.test(earlier ?? "")) forgetAttempt.get(sha(earlier));
@@ -307,7 +310,9 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
     response.clearCookie(sessionCookie, cookieOptions).sendStatus(204);
   });
 
-  return request => {
+  mountPermanentRoomSettings(app, { origin, permanentRooms, signedIn, profileFor });
+
+  function participantAttributes(request) {
     if (request.body?.guest === true) return undefined;
     const profile = profileFor(request);
     if (!profile) return undefined;
@@ -315,5 +320,6 @@ export function mountAccounts(app, { origin, clientId, clientSecret, databaseFil
       ...(profile.color ? { "sofa.color": profile.color } : {}),
       ...(profile.iconId ? { "sofa.icon": profile.iconId } : {}),
     };
-  };
+  }
+  return { permanentRooms, profileFor, participantAttributes };
 }

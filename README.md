@@ -2,7 +2,7 @@
 
 # Sofá On
 
-**Várias telas ao mesmo tempo, chamada de voz e chat — tudo numa sala com código de 4 dígitos.**
+**Várias telas ao mesmo tempo, chamada de voz e chat — tudo numa sala por código.**
 
 Assistir junto, jogar junto, revisar código junto. Cada um transmite a própria tela,
 todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em destaque.
@@ -26,7 +26,8 @@ todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em d
 
 | | |
 | --- | --- |
-| 🔢 **Sala por código** | Escolha **Criar sala** ou **Entrar com código**. Só precisa de um nome. Ao abrir o link de convite no navegador, o código já vem preenchido. |
+| 🔢 **Sala por código** | Crie uma sala temporária de 4 dígitos só com seu nome. Ao abrir um convite no navegador, o código já vem preenchido. |
+| 🔒 **Sala permanente** | Com um perfil Google conectado, crie uma sala com nome, senha e código fixo de 6 dígitos. Quem recebe o código e a senha entra sem conta. |
 | 🖥️ **Várias telas simultâneas** | Duas, três, cinco pessoas transmitindo ao mesmo tempo. Ninguém precisa “passar a vez”. |
 | 🔲 **Telas divididas ou uma ampliada** | Todas as telas aparecem divididas no palco. Clique em uma para **ampliar só para você**, com as outras numa faixa embaixo — cada espectador escolhe a sua. |
 | 🎛️ **Qualidade e áudio** | Presets Leve / HD / FPS alto, ajuste fino de resolução, FPS, taxa de bits, preferência (clareza/fluidez), codec VP8/H264 e qualidade do som da tela — aplicados ao vivo. |
@@ -58,7 +59,7 @@ Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 
 1. **Abra** o site, o EXE ou o APK e digite seu nome.
 2. Um de vocês clica em **Criar sala** e manda o código de 4 dígitos. No site ou no EXE, clique no código da sala para copiar o convite.
-3. Quem recebeu um código escolhe **Entrar com código**, digita os quatro dígitos e confirma em **Entrar na sala**. No navegador, o link de convite já preenche o código.
+3. Escolha **Entrar com código**. Digite o código e, se for uma sala permanente, a senha. No navegador, o convite já preenche o código.
 4. Clique em **Transmitir minha tela** (**Compartilhar tela** no Android). Se outra pessoa também transmitir, as duas telas aparecem na grade.
 5. Clique numa tela para ampliar; **Voltar à grade** para ver todas. **Microfone**, **Câmera** e **Qualidade e áudio** ficam logo abaixo do palco; o ⚙️ de cada tela abre as configurações de reprodução.
 
@@ -72,9 +73,11 @@ Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 
 ## Perfil com Google
 
-Se o login estiver ativado, **Entrar com Google** salva uma cor para o nome e um ícone personalizado. Você edita o perfil na tela de entrada e escolhe se quer usá-lo na sala. O código do convite continua preenchido depois do login.
+Se o login estiver ativado, **Entrar com Google** salva uma cor para o nome e uma foto para o rosto do seu bonequinho. Abra **Meu perfil** para editar. Na entrada, você escolhe se quer usá-lo na sala. O código do convite continua preenchido depois do login.
 
-No EXE e no APK, use **Conectar perfil Google**. Entre pelo navegador, abra **Conta e dispositivos** e gere um código para colar no app. Ele expira em cinco minutos e só pode ser usado uma vez. No Android, a conexão fica na memória enquanto o app estiver aberto; suas preferências ficam salvas na conta.
+No EXE e no APK, use **Conectar perfil Google**. Entre pelo navegador, abra **Meu perfil → Conta e dispositivos** e gere um código para colar no app. Ele expira em cinco minutos e só pode ser usado uma vez. No Android, a conexão fica na memória enquanto o app estiver aberto; suas preferências ficam salvas na conta.
+
+Em **Meu perfil → Minha sala permanente**, escolha o nome e a senha da sua sala. O dono entra pelo perfil sem digitar a senha. Os convidados podem participar com o código de 6 dígitos e a senha, mesmo quando o dono não estiver on-line. Compartilhe a senha separadamente do convite. Mudar o nome ou a senha mantém o código; a nova senha vale para novas entradas.
 
 Para ativar a opção no servidor:
 
@@ -82,7 +85,7 @@ Para ativar a opção no servidor:
 2. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` no `.env` do servidor. Veja [`.env.example`](.env.example). O segredo fica no servidor.
 3. Recrie apenas `web`: `docker compose -p piik-grupo --env-file .env -f deploy/compose.yaml up -d --build --no-deps web`.
 
-O servidor segue o [fluxo OpenID Connect do Google](https://developers.google.com/identity/openid-connect/openid-connect#server-flow) com `openid profile`. O volume `profiles` guarda os perfis e as sessões. A opção **Excluir perfil**, em **Conta e dispositivos**, apaga cor e ícone e encerra todas as sessões da conta. Sem as credenciais, a entrada por código e como visitante funciona normalmente.
+O servidor segue o [fluxo OpenID Connect do Google](https://developers.google.com/identity/openid-connect/openid-connect#server-flow) com `openid profile`. O volume `profiles` guarda perfis, sessões e salas permanentes. A opção **Excluir perfil**, em **Conta e dispositivos**, apaga cor, ícone e a sala permanente e encerra todas as sessões da conta. Sem as credenciais, a entrada por código e como visitante funciona normalmente.
 
 ## 🧠 Como funciona
 
@@ -105,7 +108,7 @@ flowchart LR
     A <-- WebRTC --> L
 ```
 
-- **`server.mjs`** cria salas com código de 4 dígitos, emite tokens LiveKit de curta duração
+- **`server.mjs`** admite participantes por código, emite tokens LiveKit de curta duração
   e limita requisições. Cada sala de mídia tem um ID próprio, então um token antigo não entra
   numa chamada futura que reutilize o mesmo código.
 - **LiveKit** (SFU) distribui todas as telas, vozes e o chat. Cada um envia sua tela uma vez

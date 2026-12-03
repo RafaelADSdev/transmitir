@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { iconSize, iconUrl, isNameColor, nameColors } from "../profile.mjs";
+import { isRoomCode } from "../room-rules.mjs";
 
 export function portraitOf(participant) {
   return { color: participant.attributes?.["sofa.color"], iconId: participant.attributes?.["sofa.icon"] };
@@ -32,7 +33,7 @@ export function useAccount() {
   return [account, profile => setAccount({ googleEnabled: true, profile })];
 }
 
-async function accountRequest(path, method, body, binary = false) {
+export async function accountRequest(path, method = "GET", body, binary = false) {
   const response = await fetch(`/api/account${path}`, {
     method,
     ...(body !== undefined && {
@@ -40,13 +41,13 @@ async function accountRequest(path, method, body, binary = false) {
       body: binary ? body : JSON.stringify(body),
     }),
   });
-  if (response.status === 204) return { profile: null };
+  if (response.status === 204) return null;
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || "Não foi possível atualizar seu perfil.");
   return result;
 }
 
-async function iconPixels(file) {
+export async function iconPixels(file) {
   if (file.size > 5 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
     throw new Error("Escolha um PNG, JPG ou WebP de até 5 MB.");
   }
@@ -63,19 +64,58 @@ async function iconPixels(file) {
   }
 }
 
-export function AccountPanel({ account, setProfile, name, roomCode, guest, setGuest, roomPending }) {
+export function useAccountAction() {
   const [working, setWorking] = useState(false);
-  const [linkCode, setLinkCode] = useState("");
-  const [followingCode, setFollowingCode] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState(() => new URLSearchParams(location.search).get("login") === "erro"
-    ? "Não foi possível entrar com Google. Você pode tentar novamente ou entrar como visitante."
-    : "");
+  const [error, setError] = useState("");
+  async function run(action, success) {
+    if (working) return;
+    setWorking(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+      setNotice(success);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Não foi possível concluir agora.");
+    } finally {
+      setWorking(false);
+    }
+  }
+  const feedback = error ? <p className="error" role="alert">{error}</p>
+    : notice && <p className="muted" role="status">{notice}</p>;
+  return { working, run, feedback };
+}
+
+export function ProfileIdentity({ profile, name }) {
+  const display = name.trim() || profile.displayName || "Seu nome";
+  return <div className="account-identity">
+    <Portrait iconId={profile.iconId} className="account-avatar">
+      <span className="account-avatar account-initial" aria-hidden="true">{Array.from(display)[0].toUpperCase()}</span>
+    </Portrait>
+    <div><strong className="profile-name" style={nameColorStyle(profile.color)}>{display}</strong>
+      <p className="muted">Conta conectada</p></div>
+  </div>;
+}
+
+export function ProfileColors({ color, disabled, onChange }) {
+  return <fieldset className="profile-colors" disabled={disabled}>
+    <legend>Cor do nome</legend>
+    {[["", "Padrão"], ...Object.entries(nameColors).map(([key, value]) => [key, value.label])].map(([key, label]) =>
+      <button type="button" key={key} className="profile-name" style={nameColorStyle(key)} aria-pressed={color === key}
+        onClick={() => onChange(key)}>{label}</button>
+    )}
+  </fieldset>;
+}
+
+export function AccountPanel({ account, setProfile, name, roomCode, guest, setGuest, roomPending, openProfile, profileButton }) {
+  const { working, run, feedback } = useAccountAction();
+  const [followingCode, setFollowingCode] = useState("");
+  const [loginFailed] = useState(() => new URLSearchParams(location.search).get("login") === "erro");
   const desktop = Boolean(window.chrome?.webview);
   const profile = account?.profile;
   const disabled = working || roomPending;
-  const hasRoomCode = /^[1-9]\d{3}$/.test(roomCode);
+  const hasRoomCode = isRoomCode(roomCode);
   const returnTo = hasRoomCode ? `/?sala=${roomCode}` : "/";
 
   useEffect(() => {
@@ -85,109 +125,33 @@ export function AccountPanel({ account, setProfile, name, roomCode, guest, setGu
     history.replaceState(history.state, "", url);
   }, []);
 
-  async function run(action, success) {
-    if (disabled) return;
-    setWorking(true);
-    setError("");
-    setNotice("");
-    try {
-      const result = await action();
-      if (Object.hasOwn(result, "profile")) setProfile(result.profile);
-      if (result.code) setLinkCode(result.code);
-      setNotice(success);
-    } catch (failure) {
-      setError(failure instanceof Error && failure.message ? failure.message : "Não foi possível atualizar seu perfil.");
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  if (!account?.googleEnabled && !error) return null;
-  const savedName = name.trim() || profile?.displayName || "Seu nome";
-  const feedback = error ? <p className="error" role="alert">{error}</p> : notice && <p className="muted" role="status">{notice}</p>;
+  if (!account || (!account.googleEnabled && !loginFailed)) return null;
   return <section className="account-panel" aria-label="Perfil opcional">
     {account?.googleEnabled && (profile ? <>
-      <div className="account-identity">
-        <Portrait iconId={profile.iconId} className="account-avatar">
-          <span className="account-avatar account-initial" aria-hidden="true">{savedName[0].toUpperCase()}</span>
-        </Portrait>
-        <div><strong className="profile-name" style={nameColorStyle(profile.color)}>{savedName}</strong>
-          <p className="muted">Conta conectada</p></div>
+      <div className="account-summary">
+        <ProfileIdentity profile={profile} name={name} />
+        <button type="button" ref={profileButton} disabled={disabled} onClick={openProfile}>Meu perfil <span aria-hidden="true">›</span></button>
       </div>
       <label className="account-check">
         <input type="checkbox" checked={!guest} disabled={disabled} onChange={event => setGuest(!event.target.checked)} />
         Usar meu perfil na sala
       </label>
-      <details className="account-details">
-        <summary>Personalizar perfil</summary>
-        <div className="account-fields">
-          <fieldset className="profile-colors" disabled={disabled}>
-            <legend>Cor do nome</legend>
-            {[["", "Padrão"], ...Object.entries(nameColors).map(([key, value]) => [key, value.label])].map(([key, label]) =>
-              <button type="button" key={key} className="profile-name" style={nameColorStyle(key)} aria-pressed={profile.color === key}
-                onClick={() => void run(() => accountRequest("/color", "PUT", { color: key }), "Cor salva.")}>{label}</button>
-            )}
-          </fieldset>
-          <label>Ícone do perfil
-            <input type="file" accept="image/png,image/jpeg,image/webp" disabled={disabled} onChange={event => {
-              const input = event.currentTarget;
-              const file = input.files?.[0];
-              input.value = "";
-              if (file) void run(async () => accountRequest("/icon", "PUT", await iconPixels(file), true), "Ícone salvo.");
-            }} />
-          </label>
-          {profile.iconId && <button type="button" disabled={disabled}
-            onClick={() => void run(() => accountRequest("/icon", "DELETE"), "Ícone removido.")}>Remover ícone</button>}
-        </div>
-      </details>
-      <details className="account-details">
-        <summary>Conta e dispositivos</summary>
-        <div className="account-fields">
-          {!desktop && <>
-            <button type="button" disabled={disabled}
-              onClick={() => void run(() => accountRequest("/link", "POST"), "Código válido por 5 minutos e para um único uso.")}>
-              Gerar código para o app
-            </button>
-            {linkCode && <label>Código de conexão <input readOnly value={linkCode} onFocus={event => event.target.select()} /></label>}
-          </>}
-          <button type="button" disabled={disabled} onClick={() => void run(async () => {
-            const result = await accountRequest("/session", "DELETE");
-            setLinkCode("");
-            setConfirmDelete(false);
-            return result;
-          }, "Você saiu da conta.")}>Sair da conta</button>
-          {confirmDelete ? <>
-            <p className="muted">Isso apaga sua cor, seu ícone e encerra as sessões do Sofá On.</p>
-            <div className="account-actions">
-              <button type="button" disabled={disabled} onClick={() => setConfirmDelete(false)}>Cancelar</button>
-              <button type="button" className="account-danger" disabled={disabled} onClick={() => void run(async () => {
-                const result = await accountRequest("", "DELETE");
-                setLinkCode("");
-                setConfirmDelete(false);
-                return result;
-              }, "Perfil excluído.")}>Confirmar exclusão</button>
-            </div>
-          </> : <button type="button" className="account-danger" disabled={disabled}
-            onClick={() => setConfirmDelete(true)}>Excluir perfil</button>}
-        </div>
-      </details>
     </> : desktop ? <>
       <details className="account-details">
         <summary>Conectar meu perfil Google</summary>
         <form className="account-fields" onSubmit={event => {
           event.preventDefault();
-          if (followingCode.length !== 24) return;
+          if (disabled || followingCode.length !== 24) return;
           void run(async () => {
             const result = await accountRequest("/link/claim", "POST", { code: followingCode });
             setFollowingCode("");
             setGuest(false);
-            return result;
+            setProfile(result.profile);
           }, "Perfil conectado.");
         }}>
           <p className="muted">Abra o Sofá On no navegador, entre com Google e gere um código em Conta e dispositivos.</p>
           <button type="button" disabled={disabled} onClick={() => void run(async () => {
             await navigator.clipboard.writeText(new URL(returnTo, location.origin).href);
-            return {};
           }, "Link copiado. Abra-o no navegador.")}>Copiar link para o navegador</button>
           <label>Código de conexão
             <input autoComplete="off" spellCheck={false} maxLength={24} value={followingCode} disabled={disabled}
@@ -205,6 +169,8 @@ export function AccountPanel({ account, setProfile, name, roomCode, guest, setGu
         <img src="/google-g.png" alt="" width="18" height="18" /> Entrar com Google
       </a>
     </>)}
-    {feedback}
+    {!profile && (feedback || (loginFailed && <p className="error" role="alert">
+      Não foi possível entrar com Google. Você pode tentar novamente ou entrar como visitante.
+    </p>))}
   </section>;
 }

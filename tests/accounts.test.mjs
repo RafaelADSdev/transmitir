@@ -31,10 +31,10 @@ async function appFor(context, enabled = true) {
     return { tokens: { id_token: `${value}.${sign("RSA-SHA256", Buffer.from(value), keys.privateKey).toString("base64url")}` } };
   };
   oauth.getFederatedSignonCertsAsync = async () => ({ certs: { "test-key": publicKey } });
-  const attributes = mountAccounts(app, {
+  const { participantAttributes } = mountAccounts(app, {
     origin, clientId: enabled ? clientId : "", clientSecret: "example-secret", databaseFile: ":memory:", oauthClient: oauth,
   });
-  app.post("/api/test-attributes", (request, response) => response.json(attributes(request) ?? null));
+  app.post("/api/test-attributes", (request, response) => response.json(participantAttributes(request) ?? null));
   function request(path, { method = "GET", cookie, body, contentType, from = origin } = {}) {
     const headers = { Origin: from };
     if (cookie) headers.Cookie = cookie;
@@ -150,4 +150,33 @@ test("expired Google attempts and device codes cannot start a session", async co
   assert.equal((await request("/api/account/link/claim", { method: "POST", body: { code } })).status, 400);
   now += 31 * 24 * 60 * 60_000;
   assert.equal((await (await request("/api/account", { cookie })).json()).profile, null);
+});
+
+test("a signed-in owner can keep one permanent room and update it without changing the code", async context => {
+  const { request, start, callback } = await appFor(context);
+  const path = "/api/account/room";
+  const settings = { name: "Sala de teste", password: "uma-senha-de-teste" };
+  assert.equal((await request(path, { method: "PUT", body: settings })).status, 401);
+  const cookie = getSession(await callback(await start()));
+  assert.deepEqual(await (await request(path, { cookie })).json(), { room: null });
+  assert.equal((await request(path, { method: "PUT", cookie, body: { name: settings.name } })).status, 400);
+
+  const created = await request(path, { method: "PUT", cookie, body: settings });
+  assert.equal(created.status, 200);
+  const { room } = await created.json();
+  assert.match(room.code, /^[1-9]\d{5}$/);
+  assert.deepEqual(Object.keys(room).sort(), ["code", "inviteUrl", "name"]);
+  const updated = await request(path, { method: "PUT", cookie, body: { name: "Outro nome" } });
+  assert.deepEqual((await updated.json()).room, { ...room, name: "Outro nome" });
+
+  const invited = await callback(await start(`?sala=${room.code}`), { subject: "unrelated-account" });
+  assert.equal(invited.headers.get("Location"), `/?sala=${room.code}`);
+  const other = getSession(invited);
+  assert.deepEqual(await (await request(path, { cookie: other })).json(), { room: null });
+  await request(path, { method: "DELETE", cookie: other });
+  assert.equal((await (await request(path, { cookie })).json()).room.code, room.code);
+
+  assert.equal((await request("/api/account", { method: "DELETE", cookie })).status, 204);
+  const recreated = getSession(await callback(await start()));
+  assert.deepEqual(await (await request(path, { cookie: recreated })).json(), { room: null });
 });

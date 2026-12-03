@@ -7,6 +7,8 @@ import java.net.HttpURLConnection
 import java.net.URI
 
 internal class SofaApi {
+    class RequestError(message: String) : IllegalStateException(message)
+
     val origin: String = BuildConfig.PIIK_SERVER
     @Volatile private var cookie: String? = null
     private val cookiePattern = Regex("(?:__Host-)?sofa_session=[A-Za-z0-9_-]{43}")
@@ -27,9 +29,17 @@ internal class SofaApi {
         cookie = null
     }
 
-    fun admit(name: String, code: String?, guest: Boolean): JSONObject {
+    fun myRoom(): JSONObject? = request("/api/account/room").optJSONObject("room")
+
+    fun saveRoom(name: String, password: String?): JSONObject =
+        request("/api/account/room", "PUT", JSONObject().put("name", name).put("password", password)).getJSONObject("room")
+
+    fun deleteRoom() { request("/api/account/room", "DELETE") }
+
+    fun admit(name: String, code: String?, guest: Boolean, password: String?): JSONObject {
         val path = if (code == null) "/api/rooms" else "/api/rooms/join"
-        return request(path, "POST", JSONObject().put("name", name).put("code", code).put("guest", guest))
+        val body = JSONObject().put("name", name).put("code", code).put("guest", guest).put("password", password)
+        return request(path, "POST", body)
     }
 
     private fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
@@ -47,7 +57,7 @@ internal class SofaApi {
             if (status !in 200..299) {
                 val problem = http.errorStream?.bufferedReader()?.use { it.readText() }
                 val message = runCatching { JSONObject(problem.orEmpty()).optString("error") }.getOrNull()
-                throw IllegalStateException(message?.takeIf(String::isNotBlank) ?: "Falha na conexão.")
+                throw RequestError(message?.takeIf(String::isNotBlank) ?: "Falha na conexão.")
             }
             val result = if (status == 204) JSONObject() else {
                 http.inputStream.bufferedReader().use { JSONObject(it.readText()) }

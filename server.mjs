@@ -4,6 +4,8 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
 import { mountAccounts } from "./accounts.mjs";
+import { acceptsRoomPassword } from "./permanent-rooms.mjs";
+import { isRoomCode, permanentRoomCode } from "./room-rules.mjs";
 
 const {
   HOST = "127.0.0.1",
@@ -24,6 +26,7 @@ const origin = new URL(APP_URL).origin;
 const mediaOrigin = new URL(LIVEKIT_URL).origin;
 const rooms = new RoomServiceClient(LIVEKIT_API_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, { requestTimeout: 5 });
 const app = express();
+const roomLimits = { emptyTimeout: 300, departureTimeout: 60, maxParticipants: 20 };
 let roomAllocation = Promise.resolve();
 
 app.disable("x-powered-by");
@@ -46,7 +49,7 @@ app.use("/api", express.json({ limit: "2kb" }), (request, response, next) => {
   next();
 });
 
-const participantAttributes = mountAccounts(app, {
+const { permanentRooms, profileFor, participantAttributes } = mountAccounts(app, {
   origin, clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, databaseFile: SOFA_PROFILE_DB,
 });
 
@@ -62,20 +65,26 @@ function nameFrom(body) {
   return typeof body?.name === "string" ? body.name.trim().slice(0, 32) : "";
 }
 
-async function grant(code, roomName, name, attributes) {
+async function grant(code, mediaName, name, attributes, roomName) {
   const credentials = new AccessToken(LIVEKIT_API_KEY, LIVEKIT_API_SECRET, {
-    identity: randomUUID(), name, ttl: "10m", attributes,
+    identity: randomUUID(), name, ttl: roomName ? "2m" : "10m", attributes,
   });
   credentials.addGrant({
-    room: roomName, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true, canUpdateOwnMetadata: false,
+    room: mediaName, roomJoin: true, canSubscribe: true, canPublish: true, canPublishData: true, canUpdateOwnMetadata: false,
     canPublishSources: [TrackSource.MICROPHONE, TrackSource.CAMERA, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO],
   });
-  return { code, url: LIVEKIT_URL, token: await credentials.toJwt() };
+  return { code, url: LIVEKIT_URL, token: await credentials.toJwt(), ...(roomName && { roomName }) };
+}
+
+function serializeAllocation(action) {
+  // One allocation at a time keeps the code namespace and room cap consistent.
+  const allocation = roomAllocation.then(action);
+  roomAllocation = allocation.catch(() => undefined);
+  return allocation;
 }
 
 function allocateRoom() {
-  // One allocation at a time keeps the code namespace and room cap consistent.
-  const allocation = roomAllocation.then(async () => {
+  return serializeAllocation(async () => {
     const active = await rooms.listRooms();
     if (active.length >= 128) return null;
     const used = new Set(active.map(room => room.metadata || room.name));
@@ -85,34 +94,64 @@ function allocateRoom() {
     } while (used.has(code));
     // The media room has its own ID so a token cannot reach a future call using the same code.
     const room = await rooms.createRoom({
-      name: randomUUID(), metadata: code, emptyTimeout: 300, departureTimeout: 60, maxParticipants: 20,
+      name: randomUUID(), metadata: code, ...roomLimits,
     });
     return { code, roomName: room.name };
   });
-  roomAllocation = allocation.catch(() => undefined);
-  return allocation;
+}
+
+function openPermanentRoom(mediaName) {
+  return serializeAllocation(async () => {
+    const active = await rooms.listRooms();
+    if (active.some(room => room.name === mediaName)) return true;
+    if (active.length >= 128) return false;
+    await rooms.createRoom({ name: mediaName, ...roomLimits });
+    return true;
+  });
+}
+
+function roomNotFound(response) {
+  return response.status(404).json({ error: "Sala não encontrada. Confira o código com quem convidou você." });
+}
+
+function roomFull(response) {
+  return response.status(503).json({ error: "O Sofá On está cheio. Tente em alguns minutos." });
+}
+
+async function joinPermanent(request, response, code, name) {
+  const room = permanentRooms?.getByCode(code);
+  if (!room) return roomNotFound(response);
+  const { password } = request.body;
+  const isOwner = profileFor(request)?.subject === room.subject;
+  if (!isOwner && !await acceptsRoomPassword(room, password)) {
+    return response.status(403).json({ error: password ? "Senha da sala incorreta." : "Digite a senha da sala." });
+  }
+  if (!await openPermanentRoom(room.mediaName)) return roomFull(response);
+  const current = permanentRooms.getByCode(code);
+  if (!current || current.mediaName !== room.mediaName) return roomNotFound(response);
+  const stillAuthorized = isOwner ? profileFor(request)?.subject === room.subject
+    : Buffer.from(current.passwordHash).equals(room.passwordHash);
+  if (!stillAuthorized) return response.status(403).json({ error: "A autorização mudou. Confira a senha e tente novamente." });
+  return response.json(await grant(code, room.mediaName, name, participantAttributes(request), current.name));
 }
 
 app.post("/api/rooms", async (request, response) => {
   const name = nameFrom(request.body);
   if (!name) return response.status(400).json({ error: "Digite seu nome para criar a sala." });
   const admission = await allocateRoom();
-  if (!admission) {
-    return response.status(503).json({ error: "O Sofá On está cheio. Tente em alguns minutos." });
-  }
+  if (!admission) return roomFull(response);
   response.status(201).json(await grant(admission.code, admission.roomName, name, participantAttributes(request)));
 });
 
 app.post("/api/rooms/join", async (request, response) => {
   const name = nameFrom(request.body);
   const code = request.body?.code;
-  if (!name || typeof code !== "string" || !/^[1-9]\d{3}$/.test(code)) {
-    return response.status(400).json({ error: "Digite seu nome e um código de quatro dígitos." });
+  if (!name || !isRoomCode(code)) {
+    return response.status(400).json({ error: "Digite seu nome e o código de quatro ou seis dígitos." });
   }
+  if (permanentRoomCode.test(code)) return joinPermanent(request, response, code, name);
   const room = (await rooms.listRooms()).find(room => (room.metadata || room.name) === code);
-  if (!room) {
-    return response.status(404).json({ error: "Sala não encontrada. Confira o código com quem convidou você." });
-  }
+  if (!room) return roomNotFound(response);
   response.json(await grant(code, room.name, name, participantAttributes(request)));
 });
 
