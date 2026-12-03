@@ -73,7 +73,7 @@ Get-FileHash .\Sofa-On-Windows-x64.exe -Algorithm SHA256
 
 ## Perfil com Google
 
-Se o login estiver ativado, **Meu perfil** deixa você escolher a cor do nome e a cor do bonequinho separadamente. A foto aparece redonda, só no rosto. No Android, você pode ajustar as duas cores no app; para trocar a foto, use **Meu perfil** no navegador. Na entrada, você escolhe se quer usar o perfil na sala.
+Se o login estiver ativado, **Meu perfil** deixa você escolher a cor do nome e a cor do bonequinho separadamente. A foto aparece redonda, só no rosto. No Android, você pode ajustar as duas cores no app. O botão **Trocar foto no navegador** abre [sofaon.vercuno.com.br](https://sofaon.vercuno.com.br/). Na entrada, você escolhe se quer usar o perfil na sala.
 
 Se já usa o Google no endereço anterior, entre com a mesma conta no novo endereço para acessar seu perfil e sua sala permanente.
 

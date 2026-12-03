@@ -12,7 +12,7 @@ internal class SofaApi(context: Context) {
     data class GoogleChallenge(val clientId: String, val attempt: String, val nonce: String)
     data class GoogleSession(val profile: JSONObject, val cookie: String)
 
-    val origin: String = BuildConfig.PIIK_SERVER
+    private val origin: String = BuildConfig.PIIK_SERVER
     val supportsGoogle = origin.startsWith("https://")
     private val sessions = SofaSessionStore(context, origin)
     private val cookiePattern = Regex("(?:__Host-)?sofa_session=[A-Za-z0-9_-]{43}")

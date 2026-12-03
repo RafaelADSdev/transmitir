@@ -845,8 +845,9 @@ class MainActivity : ComponentActivity() {
         refreshChoices()
         appearance.block(feedback, 6)
         appearance.block(button("Trocar foto no navegador", tone = ButtonTone.QUIET) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.origin))) }
-                .onFailure { feedback.text = "Abra ${api.origin} no navegador." }
+            val website = BuildConfig.PIIK_WEBSITE
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(website))) }
+                .onFailure { feedback.text = "Abra $website no navegador." }
         }, 9)
         page.block(appearance, 0)
     }

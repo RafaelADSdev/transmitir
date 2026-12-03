@@ -1,6 +1,9 @@
 plugins { id("com.android.application") version "9.1.1" }
 
-val server = providers.gradleProperty("piikServer").getOrElse("https://grupo.srv1113578.stayx.cloud")
+val serverOverride = providers.gradleProperty("piikServer")
+// Saved Android sessions are bound to the API origin.
+val server = serverOverride.getOrElse("https://grupo.srv1113578.stayx.cloud")
+val website = serverOverride.getOrElse("https://sofaon.vercuno.com.br")
 require(server.matches(Regex("https://[A-Za-z0-9.:-]+/?|http://10\\.0\\.2\\.2:[0-9]+/?"))) {
     "Use HTTPS ou o endereço local do emulador."
 }
@@ -12,9 +15,10 @@ android {
         applicationId = "tv.piik.grupo"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.6.1"
         buildConfigField("String", "PIIK_SERVER", "\"${server.trimEnd('/')}\"")
+        buildConfigField("String", "PIIK_WEBSITE", "\"${website.trimEnd('/')}\"")
         manifestPlaceholders["piikCleartext"] = server.startsWith("http://").toString()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
