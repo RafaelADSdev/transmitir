@@ -19,22 +19,38 @@ button.account-danger { color: var(--danger); }
 .figure-swatch { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--figure-swatch, var(--accent)); }
 .profile-figure { width: 52px; height: 58px; flex: none; }
 .google-sign-in {
-  display: inline-flex;
-  justify-content: center;
+  --google-surface: #fff;
+  --google-hover: #edf2fc;
+  --google-text: #1f1f1f;
+  --google-border: #747775;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
   align-items: center;
   gap: 10px;
-  min-height: 42px;
+  min-height: 48px;
   width: 100%;
-  padding: 8px 12px;
-  border: 1px solid #747775;
+  padding: 8px 14px;
+  border: 1px solid var(--google-border);
   border-radius: var(--radius);
-  color: #1f1f1f;
-  background: #fff;
-  font: 600 14px/20px "Google Sans", system-ui, sans-serif;
+  color: var(--google-text);
+  background: var(--google-surface);
+  font: 600 14px/20px "Google Sans", "Geist Variable", system-ui, sans-serif;
+  text-align: center;
   text-decoration: none;
+  transition: background-color .15s, border-color .15s;
 }
-.google-sign-in:hover { background: #f2f2f2; }
-.google-sign-in:not([href]) { opacity: .52; }
+:root[data-theme="dark"] .google-sign-in {
+  --google-surface: #131314;
+  --google-hover: #242228;
+  --google-text: #e3e3e3;
+  --google-border: #8e918f;
+}
+.google-sign-in :is(svg, img) { justify-self: center; }
+.google-sign-in svg { color: var(--muted); }
+.google-sign-in:hover:not(:disabled, [aria-disabled="true"]) { background: var(--google-hover); border-color: var(--accent); }
+.google-sign-in[aria-disabled="true"] { opacity: .52; }
+.google-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.google-progress p { flex: 1 1 140px; }
 .profile-name { color: var(--profile-light, var(--text)); }
 :root[data-theme="dark"] .profile-name { color: var(--profile-dark, var(--text)); }
 :root .tile-name .profile-name, :root .danmaku .profile-name { color: var(--profile-dark, inherit); }

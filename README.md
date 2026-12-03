@@ -79,7 +79,7 @@ Se já usa o Google no endereço anterior, entre com a mesma conta no novo ender
 
 No Android, toque em **Fazer login com o Google** e escolha a conta no seletor do aparelho. Use a mesma conta do navegador para abrir seu perfil e sua sala permanente. A sessão permanece no aparelho até sair da conta ou expirar.
 
-No EXE, use **Conectar meu perfil Google**. Entre pelo navegador e abra **Meu perfil → Conta → Vincular app do Windows** para gerar um código de conexão. Ele expira em cinco minutos e só pode ser usado uma vez.
+No EXE, clique em **Entrar com Google** e escolha a conta no navegador padrão. Ao voltar ao Sofá On, o perfil e a sala permanente já estarão disponíveis. Para vincular pelo código, gere um em **Meu perfil → Conta → Vincular app do Windows** no site. Ele expira em cinco minutos e só pode ser usado uma vez.
 
 Em **Meu perfil → Minha sala permanente**, escolha o nome e a senha da sua sala. No Android, o código de 6 dígitos aparece no início de **Meu perfil** depois de criar a sala, junto de **Copiar convite**. O dono entra pelo perfil sem digitar a senha. Os convidados podem participar com o código e a senha, mesmo quando o dono não estiver on-line. Compartilhe a senha separadamente do convite. Mudar o nome ou a senha mantém o código; a nova senha vale para novas entradas.
 

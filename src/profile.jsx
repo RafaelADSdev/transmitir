@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { iconSize, iconUrl, isNameColor, nameColors } from "../profile.mjs";
 import { isRoomCode } from "../room-rules.mjs";
 
@@ -55,7 +55,7 @@ export function useAccount() {
       .then(result => { if (result) setAccount(result); }).catch(() => {});
     return () => controller.abort();
   }, []);
-  return [account, profile => setAccount({ googleEnabled: true, profile })];
+  return [account, profile => setAccount(previous => ({ ...previous, profile }))];
 }
 
 export async function accountRequest(path, method = "GET", body, binary = false) {
@@ -137,11 +137,51 @@ export function ProfileColors({ color, figure = false, disabled, onChange }) {
   </fieldset>;
 }
 
+function GoogleButtonContents({ opensBrowser = false }) {
+  return <>
+    <img src="/google-g.png" alt="" width="18" height="18" />
+    <span>Entrar com Google</span>
+    {opensBrowser && <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor"
+      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M11 4h5v5M16 4l-6 6m5 1.5V15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3.5" />
+    </svg>}
+  </>;
+}
+
+function base64Url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function windowsGoogleTicket(signal) {
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = base64Url(new Uint8Array(digest));
+  if (signal.aborted) return null;
+  const ticket = await new Promise(resolve => {
+    window.addEventListener("sofa-on-google-result", event => {
+      if (event.detail?.challenge === challenge) resolve(event.detail.ticket);
+    }, { signal });
+    signal.addEventListener("abort", () => {
+      resolve(null);
+      window.ipc.postMessage("cancel-google");
+    }, { once: true });
+    window.ipc.postMessage(`sign-in-google:${challenge}`);
+  });
+  if (signal.aborted) return null;
+  if (!ticket) throw new Error("Não foi possível concluir o login no navegador. Tente novamente.");
+  return { ticket, verifier };
+}
+
 export function AccountPanel({ account, setProfile, name, roomCode, guest, setGuest, roomPending, openProfile, profileButton }) {
   const { working, run, feedback } = useAccountAction();
+  const windowsWait = useRef(null);
+  const googleButton = useRef(null);
+  const [windowsWaiting, setWindowsWaiting] = useState(false);
   const [followingCode, setFollowingCode] = useState("");
   const [loginFailed] = useState(() => new URLSearchParams(location.search).get("login") === "erro");
   const desktop = Boolean(window.chrome?.webview);
+  const windowsGoogle = desktop && window.sofaOnWindowsGoogle === true &&
+    typeof window.ipc?.postMessage === "function" && account?.windowsGoogleEnabled;
   const profile = account?.profile;
   const disabled = working || roomPending;
   const hasRoomCode = isRoomCode(roomCode);
@@ -153,6 +193,35 @@ export function AccountPanel({ account, setProfile, name, roomCode, guest, setGu
     url.searchParams.delete("login");
     history.replaceState(history.state, "", url);
   }, []);
+  useEffect(() => () => windowsWait.current?.abort(), []);
+  useEffect(() => {
+    if (roomPending) windowsWait.current?.abort();
+  }, [roomPending]);
+
+  function connect(profile) {
+    setGuest(false);
+    setProfile(profile);
+    requestAnimationFrame(() => profileButton.current?.focus());
+  }
+
+  function signInWindows() {
+    if (disabled || windowsWait.current) return;
+    void run(async () => {
+      const waiting = new AbortController();
+      windowsWait.current = waiting;
+      setWindowsWaiting(true);
+      let credentials;
+      try { credentials = await windowsGoogleTicket(waiting.signal); }
+      finally {
+        waiting.abort();
+        windowsWait.current = null;
+        setWindowsWaiting(false);
+      }
+      if (!credentials) return;
+      const result = await accountRequest("/windows/google", "POST", credentials);
+      connect(result.profile);
+    });
+  }
 
   if (!account || (!account.googleEnabled && !loginFailed)) return null;
   return <section className="account-panel" aria-label="Perfil opcional">
@@ -166,16 +235,29 @@ export function AccountPanel({ account, setProfile, name, roomCode, guest, setGu
         Usar meu perfil na sala
       </label>
     </> : desktop ? <>
+      {windowsGoogle && <>
+        <p className="muted">Tenha seu perfil e sua sala permanente neste PC.</p>
+        <button type="button" className="google-sign-in" ref={googleButton} disabled={disabled}
+          aria-busy={working} onClick={signInWindows}>
+          <GoogleButtonContents opensBrowser />
+        </button>
+        {windowsWaiting && <div className="google-progress">
+          <p className="muted" role="status">Escolha sua conta no navegador e volte para cá.</p>
+          <button type="button" onClick={() => {
+            windowsWait.current?.abort();
+            requestAnimationFrame(() => googleButton.current?.focus());
+          }}>Cancelar</button>
+        </div>}
+      </>}
       <details className="account-details">
-        <summary>Conectar meu perfil Google</summary>
+        <summary>{windowsGoogle ? "Conectar com código" : "Conectar meu perfil Google"}</summary>
         <form className="account-fields" onSubmit={event => {
           event.preventDefault();
           if (disabled || followingCode.length !== 24) return;
           void run(async () => {
             const result = await accountRequest("/link/claim", "POST", { code: followingCode });
             setFollowingCode("");
-            setGuest(false);
-            setProfile(result.profile);
+            connect(result.profile);
           }, "Perfil conectado.");
         }}>
           <p className="muted">No navegador, entre com Google e abra Meu perfil → Conta → Vincular app do Windows para gerar o código.</p>
@@ -190,12 +272,13 @@ export function AccountPanel({ account, setProfile, name, roomCode, guest, setGu
         </form>
       </details>
     </> : <>
-      <p className="muted">Entre com Google para personalizar seu nome e seu bonequinho.</p>
-      <a className="google-sign-in" href={roomPending ? undefined : `/auth/google${hasRoomCode ? `?sala=${roomCode}` : ""}`}
+      <p className="muted">Use seu perfil e sua sala permanente em qualquer aparelho.</p>
+      <a className="google-sign-in" aria-disabled={roomPending || undefined}
+        href={roomPending ? undefined : `/auth/google${hasRoomCode ? `?sala=${roomCode}` : ""}`}
         onClick={() => {
           try { sessionStorage.setItem("sofa-on.nome-rascunho", name); } catch { /* Storage is optional. */ }
         }}>
-        <img src="/google-g.png" alt="" width="18" height="18" /> Entrar com Google
+        <GoogleButtonContents />
       </a>
     </>)}
     {!profile && (feedback || (loginFailed && <p className="error" role="alert">

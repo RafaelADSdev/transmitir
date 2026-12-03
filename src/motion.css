@@ -26,7 +26,7 @@
   :root.theme-fading { --theme-fade: 240ms cubic-bezier(.32, 0, .24, 1); }
   :root.theme-fading,
   :root.theme-fading :where(.site-header, .room-top, .entry-card, .profile-card, .stage, .room-panel, .sender-settings,
-    .entry-modes, .entry-modes span, .permanent-invite, .muted, .lobby-intro p, .profile-name, input, button:not(.tile-surface)) {
+    .entry-modes, .entry-modes span, .permanent-invite, .muted, .lobby-intro p, .profile-name, .google-sign-in, input, button:not(.tile-surface)) {
     transition: background-color var(--theme-fade), border-color var(--theme-fade),
       color var(--theme-fade), scale 150ms var(--motion-out);
   }
