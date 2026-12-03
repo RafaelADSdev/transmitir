@@ -8,9 +8,18 @@ import { mountAccounts } from "../accounts.mjs";
 import { iconSize } from "../profile.mjs";
 
 const clientId = "1234-testing.apps.googleusercontent.com";
+const androidClientId = "1234-android-testing.apps.googleusercontent.com";
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const publicKey = keys.publicKey.export({ type: "spki", format: "pem" });
 const json = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+function googleToken(claims) {
+  const now = Math.floor(Date.now() / 1000);
+  const value = `${json({ alg: "RS256", kid: "test-key" })}.${json({
+    iss: "https://accounts.google.com", aud: clientId, iat: now, exp: now + 3600, ...claims,
+  })}`;
+  return `${value}.${sign("RSA-SHA256", Buffer.from(value), keys.privateKey).toString("base64url")}`;
+}
 
 async function appFor(context, enabled = true) {
   const app = express();
@@ -27,15 +36,12 @@ async function appFor(context, enabled = true) {
     const { challenge, redirectUri, ...claims } = claimsByCode.get(code);
     assert.equal(createHash("sha256").update(codeVerifier).digest("base64url"), challenge);
     assert.equal(redirect_uri, redirectUri);
-    const now = Math.floor(Date.now() / 1000);
-    const value = `${json({ alg: "RS256", kid: "test-key" })}.${json({
-      iss: "https://accounts.google.com", aud: clientId, iat: now, exp: now + 3600, ...claims,
-    })}`;
-    return { tokens: { id_token: `${value}.${sign("RSA-SHA256", Buffer.from(value), keys.privateKey).toString("base64url")}` } };
+    return { tokens: { id_token: googleToken(claims) } };
   };
   oauth.getFederatedSignonCertsAsync = async () => ({ certs: { "test-key": publicKey } });
   const { participantAttributes } = mountAccounts(app, {
     origin, clientId: enabled ? clientId : "", clientSecret: "example-secret", databaseFile: ":memory:", oauthClient: oauth,
+    androidClientId,
     originFor: request => request.get("Host") === `localhost:${port}` ? secondary : origin,
   });
   app.post("/api/test-attributes", (request, response) => response.json(participantAttributes(request) ?? null));
@@ -96,6 +102,64 @@ test("OAuth requires the originating cookie, single-use state, a verified audien
   assert.equal((await callback(await start(), { aud: "wrong" })).headers.get("Location"), "/?login=erro");
   const untrusted = await start("?sala=https://other.invalid");
   assert.equal((await callback(untrusted)).headers.get("Location"), "/");
+});
+
+test("Android Google sign-in opens the existing profile and room and consumes its challenge only once", async context => {
+  const { request, start, callback, secondary } = await appFor(context);
+  const browserCookie = getSession(await callback(await start()));
+  assert.equal((await request("/api/account/figure-color", {
+    method: "PUT", cookie: browserCookie, body: { color: "verde" },
+  })).status, 200);
+  const saved = await request("/api/account/room", {
+    method: "PUT", cookie: browserCookie, body: { name: "Sala no sofá", password: "senha-da-sala" },
+  });
+  assert.equal(saved.status, 200);
+  const { room } = await saved.json();
+  assert.equal((await (await request("/api/account")).json()).androidGoogleEnabled, true);
+  const issued = await request("/api/account/android/challenge", { method: "POST", site: secondary });
+  assert.equal(issued.status, 200);
+  const challenge = await issued.json();
+  assert.equal(challenge.clientId, clientId);
+  assert.notEqual(challenge.attempt, challenge.nonce);
+  const idToken = googleToken({ sub: "demo-123", azp: androidClientId, nonce: challenge.nonce });
+  const login = { method: "POST", site: secondary, body: { attempt: challenge.attempt, idToken } };
+  assert.equal((await request("/api/account/android/google", { ...login, from: "https://other.invalid" })).status, 403);
+  const attempts = await Promise.all([request("/api/account/android/google", login), request("/api/account/android/google", login)]);
+  assert.deepEqual(attempts.map(result => result.status).sort(), [200, 401]);
+  const accepted = attempts.find(result => result.ok);
+  const androidCookie = getSession(accepted);
+  assert.deepEqual((await accepted.json()).profile, { displayName: "Perfil de teste", color: "", figureColor: "verde", iconId: null });
+  const android = { cookie: androidCookie, site: secondary };
+  assert.deepEqual(await (await request("/api/account/room", android)).json(), { room });
+  assert.equal((await (await request("/api/account", android)).json()).profile.figureColor, "verde");
+  assert.equal((await request("/api/account/session", { ...android, method: "DELETE" })).status, 204);
+  assert.equal((await (await request("/api/account", android)).json()).profile, null);
+  assert.equal((await (await request("/api/account", { cookie: browserCookie })).json()).profile.figureColor, "verde");
+});
+
+test("Android Google sign-in rejects mismatched claims and expired challenges", async context => {
+  const { request } = await appFor(context);
+  let now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  const start = async () => {
+    const result = await request("/api/account/android/challenge", { method: "POST" });
+    assert.equal(result.status, 200);
+    return result.json();
+  };
+  const complete = (challenge, claims = {}) => {
+    const idToken = googleToken({
+      sub: "android-demo", name: "Perfil Android", azp: androidClientId, nonce: challenge.nonce, ...claims,
+    });
+    return request("/api/account/android/google", { method: "POST", body: { attempt: challenge.attempt, idToken } });
+  };
+  for (const claims of [{ nonce: "wrong" }, { azp: "other" }, { azp: null }, { aud: "other" }, { iss: "https://other.invalid" }]) {
+    const rejected = await complete(await start(), claims);
+    assert.equal(rejected.status, 401);
+    assert.deepEqual(rejected.headers.getSetCookie(), []);
+  }
+  const challenge = await start();
+  now += 11 * 60_000;
+  assert.equal((await complete(challenge)).status, 401);
 });
 
 test("profile updates are authorized and the Windows link is private and single-use", async context => {

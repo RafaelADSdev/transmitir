@@ -47,6 +47,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.gms.common.SignInButton
 import io.livekit.android.LiveKit
 import io.livekit.android.RoomOptions
 import io.livekit.android.audio.ScreenAudioCapturer
@@ -117,15 +121,18 @@ private enum class ButtonTone { FILLED, TONAL, OUTLINE, QUIET, DANGER }
 class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val revealCurve = PathInterpolator(0.2f, 0.75f, 0.25f, 1f)
-    private val api = SofaApi()
+    private val api by lazy { SofaApi(applicationContext) }
+    private val googleSignIn by lazy { SofaGoogleSignIn(applicationContext, api) }
     private val profileIcons = LruCache<String, Bitmap>(24)
     private var useProfile = true
+    private var profileReady = false
     private var backFromProfile: (() -> Unit)? = null
     private var dark = false
     private val palette get() = if (dark) darkPalette else lightPalette
     private var room: Room? = null
     private var events: Job? = null
     private var connecting = false
+    private var changingAccount = false
     private var changingMic = false
     private var changingShare = false
     private var projectionRoom: Room? = null
@@ -438,8 +445,9 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun showLobby(draftName: String? = null, draftCode: String? = null, joining: Boolean = draftCode != null,
-        draftPassword: String = "", animateIntro: Boolean = true) {
+        draftPassword: String = "", animateIntro: Boolean = true, accountNotice: String = "") {
         backFromProfile = null
+        profileReady = false
         val prefs = getPreferences(Context.MODE_PRIVATE)
         dark = prefs.getBoolean(THEME_KEY, isSystemDark())
         val name = input("Como quer aparecer?", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 32).apply {
@@ -483,7 +491,7 @@ class MainActivity : ComponentActivity() {
         basePage {
             val label = if (dark) "Ativar modo claro" else "Ativar modo escuro"
             addView(iconButton(label, if (dark) SofaIcon.SUN else SofaIcon.MOON) { anchor ->
-                if (!connecting) {
+                if (!connecting && !changingAccount) {
                     prefs.edit().putBoolean(THEME_KEY, !dark).apply()
                     revealTheme(root, anchor) {
                         showLobby(name.text.toString(), code.text.toString(), mode.checkedRadioButtonId == joinChoice.id,
@@ -552,24 +560,35 @@ class MainActivity : ComponentActivity() {
         val account = card().apply { visibility = View.GONE }
         page.block(account, 14)
         val lobbyPage = page
+        fun reopenLobby(notice: String) {
+            showLobby(name.text.toString(), code.text.toString(), mode.checkedRadioButtonId == joinChoice.id,
+                password.text.toString(), animateIntro = false, accountNotice = notice)
+        }
+        val openProfile: (JSONObject) -> Unit = { profile ->
+            showMyProfile(name.text.toString(), profile) { reopenLobby("") }
+        }
+        if (api.hasSession) {
+            renderAccount(account, name, null, false, openProfile, ::reopenLobby, "Carregando seu perfil…")
+        }
         scope.launch {
             val response = withContext(Dispatchers.IO) { runCatching { api.account() }.getOrNull() }
-            if (response?.optBoolean("googleEnabled") == true && page === lobbyPage && room == null) {
-                renderAccount(account, name, response.optJSONObject("profile"), { profile ->
-                    val savedName = name.text.toString()
-                    val savedCode = code.text.toString()
-                    val savedMode = mode.checkedRadioButtonId == joinChoice.id
-                    val savedPassword = password.text.toString()
-                    showMyProfile(savedName, profile) { showLobby(savedName, savedCode, savedMode, savedPassword) }
-                })
+            if (page !== lobbyPage || room != null || changingAccount) return@launch
+            if (response == null || response.optBoolean("googleEnabled") || api.hasSession) {
+                val nativeSignIn = api.supportsGoogle && (response?.optBoolean("androidGoogleEnabled") ?: true)
+                val notice = if (response == null && api.hasSession) {
+                    "Não foi possível carregar seu perfil. Você pode entrar como visitante."
+                } else accountNotice
+                renderAccount(account, name, response?.optJSONObject("profile"), nativeSignIn, openProfile, ::reopenLobby, notice)
             }
         }
     }
 
-    private fun renderAccount(panel: LinearLayout, name: EditText, profile: JSONObject?,
-        openProfile: (JSONObject) -> Unit, notice: String = "") {
+    private fun renderAccount(panel: LinearLayout, name: EditText, profile: JSONObject?, nativeSignIn: Boolean,
+        openProfile: (JSONObject) -> Unit, onSignOut: (String) -> Unit, notice: String) {
         panel.removeAllViews()
         panel.visibility = View.VISIBLE
+        profileReady = profile != null
+        val feedback = feedback(notice)
         if (profile != null) {
             val display = profile.optString("displayName")
             if (name.text.isBlank() && display.isNotBlank()) name.setText(display)
@@ -591,60 +610,70 @@ class MainActivity : ComponentActivity() {
                 minimumHeight = dp(48)
                 setOnCheckedChangeListener { _, checked -> useProfile = checked }
             }, 3)
-            panel.block(button("Meu perfil") { if (!connecting) openProfile(profile) })
-            val feedback = feedback(notice)
+            panel.block(button("Meu perfil") { if (!connecting && !changingAccount) openProfile(profile) })
+        } else {
+            panel.block(heading("Seu perfil", 17f), 0)
+        }
+        if (api.hasSession) {
             lateinit var exit: Button
             exit = button("Desconectar perfil", tone = ButtonTone.QUIET) {
-                exit.isEnabled = false
-                scope.launch {
-                    val disconnected = withContext(Dispatchers.IO) { runCatching { api.signOut() }.isSuccess }
-                    if (disconnected) renderAccount(panel, name, null, openProfile, "Perfil desconectado.")
-                    else feedback.text = "Não foi possível desconectar agora."
-                    exit.isEnabled = true
+                changeAccount(exit, feedback, "Desconectando…") {
+                    googleSignIn.signOut()
+                    onSignOut("Perfil desconectado.")
                 }
             }
             panel.block(exit, 2)
             panel.block(feedback, 4)
             return
         }
-        val controls = column().apply { visibility = View.GONE }
-        panel.block(heading("Seu perfil", 17f), 0)
-        panel.block(text("Personalize o bonequinho com a conta Google.", 13f, palette.muted), 4)
-        panel.block(button("Conectar perfil Google") {
-            controls.visibility = if (controls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            if (controls.visibility == View.VISIBLE) controls.reveal(offset = 4)
-        }, 12)
-        panel.block(controls)
-        controls.block(text("No navegador, entre com Google e abra Meu perfil › Conta e dispositivos.", 13f, palette.muted), 2)
-        val feedback = feedback(notice)
-        controls.block(button("Abrir Sofá On no navegador", tone = ButtonTone.OUTLINE) {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(api.origin))) }
-                .onFailure { feedback.text = "Abra ${api.origin} no navegador." }
-        })
-        val code = input("Código de conexão", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 24)
-        controls.block(code)
-        lateinit var connect: Button
-        connect = button("Conectar", primary = true) {
-            val value = code.text.toString().trim()
-            if (value.length != 24) {
-                feedback.text = "Cole o código gerado no navegador."
-            } else {
-                connect.isEnabled = false
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching { api.connect(value) } }
-                    val connected = result.getOrNull()?.optJSONObject("profile")
-                    if (connected != null) {
-                        useProfile = true
-                        renderAccount(panel, name, connected, openProfile, "Perfil conectado.")
-                    } else {
-                        feedback.text = "Código inválido, usado ou expirado. Gere outro no navegador."
-                    }
-                    connect.isEnabled = true
+        panel.block(text("Acesse sua sala permanente e personalize o bonequinho.", 13f, palette.muted), 4)
+        if (nativeSignIn) {
+            val login = SignInButton(this).apply {
+                setStyle(SignInButton.SIZE_WIDE, if (dark) SignInButton.COLOR_DARK else SignInButton.COLOR_LIGHT)
+                minimumHeight = dp(48)
+            }
+            login.setOnClickListener {
+                changeAccount(login, feedback, "Abrindo o login do Google…") {
+                    val connected = googleSignIn.signIn(this@MainActivity)
+                    useProfile = true
+                    renderAccount(panel, name, connected, nativeSignIn, openProfile, onSignOut, "Perfil conectado.")
                 }
             }
+            panel.block(login, 12)
+        } else {
+            panel.block(text("O login do Google está indisponível. Você pode entrar como visitante.", 13f, palette.muted), 10)
         }
-        controls.block(connect)
         panel.block(feedback, 4)
+    }
+
+    private fun changeAccount(control: View, feedback: TextView, progress: String, action: suspend () -> Unit) {
+        if (changingAccount || connecting || room != null) return
+        changingAccount = true
+        control.isEnabled = false
+        lobbySubmit?.isEnabled = false
+        feedback.setTextColor(palette.muted)
+        feedback.text = progress
+        scope.launch {
+            try {
+                action()
+            } catch (_: GetCredentialCancellationException) {
+                feedback.text = ""
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                feedback.setTextColor(palette.error)
+                feedback.text = when (failure) {
+                    is NoCredentialException -> "Nenhuma conta Google disponível. Adicione uma conta no Android e tente novamente."
+                    is GetCredentialProviderConfigurationException -> "O login não está disponível neste aparelho. Confira os Serviços do Google Play."
+                    is SofaApi.RequestError -> failure.message
+                    else -> "Não foi possível atualizar seu perfil. Tente novamente."
+                }
+            } finally {
+                changingAccount = false
+                control.isEnabled = true
+                lobbySubmit?.isEnabled = true
+            }
+        }
     }
 
     private fun showMyProfile(name: String, profile: JSONObject, goBack: () -> Unit) {
@@ -681,7 +710,7 @@ class MainActivity : ComponentActivity() {
                 })
                 settings.block(button("Entrar na minha sala", tone = ButtonTone.OUTLINE) {
                     showLobby(displayName, code)
-                    enter(displayName, code, null)
+                    enter(displayName, code, null, profileReady = true)
                 }.also(controls::add))
             }
             val title = input("Nome da sala", InputType.TYPE_CLASS_TEXT, 48).apply {
@@ -822,8 +851,8 @@ class MainActivity : ComponentActivity() {
         page.block(appearance, 0)
     }
 
-    private fun enter(name: String, code: String?, password: String?) {
-        if (connecting || room != null) return
+    private fun enter(name: String, code: String?, password: String?, profileReady: Boolean = this.profileReady) {
+        if (connecting || changingAccount || room != null) return
         if (name.isBlank() || (code != null && !code.matches(roomCodePattern))) {
             status.setTextColor(palette.error)
             status.text = "Digite seu nome e, para entrar, o código de quatro ou seis dígitos."
@@ -833,11 +862,11 @@ class MainActivity : ComponentActivity() {
         status.setTextColor(palette.muted)
         status.text = "Conectando…"
         lobbySubmit?.isEnabled = false
-        val guest = !useProfile
+        val guest = !profileReady || !useProfile
         scope.launch {
             val active = LiveKit.create(applicationContext, RoomOptions(adaptiveStream = true, dynacast = true))
             try {
-                val admission = withContext(Dispatchers.IO) { api.admit(name.trim(), code, guest, password) }
+                val admission = withContext(Dispatchers.IO) { api.admit(name.trim(), code, guest, password, profileReady) }
                 active.connect(admission.getString("url"), admission.getString("token"))
                 room = active
                 getPreferences(Context.MODE_PRIVATE).edit().putString("name", name.trim()).apply()

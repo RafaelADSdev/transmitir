@@ -14,6 +14,7 @@ services:
       TRUST_PROXY_HOPS: '1'
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_ANDROID_CLIENT_ID: ${GOOGLE_ANDROID_CLIENT_ID:-}
     volumes:
       - ../downloads:/app/downloads:ro
       - profiles:/app/data

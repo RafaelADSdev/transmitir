@@ -19,6 +19,7 @@ const {
   TRUST_PROXY_HOPS = "0",
   GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET,
+  GOOGLE_ANDROID_CLIENT_ID,
   SOFA_PROFILE_DB = "./data/profiles.sqlite",
 } = process.env;
 
@@ -53,16 +54,19 @@ app.use((request, response, next) => {
   next();
 });
 app.get("/healthz", (_request, response) => response.json({ status: "ok" }));
-app.use("/api", express.json({ limit: "2kb" }), (request, response, next) => {
+app.use("/api", (request, response, next) => {
   response.set("Cache-Control", "no-store");
   if (request.get("Origin") && request.get("Origin") !== originFor(request)) {
     return response.status(403).json({ error: "Origem inválida." });
   }
   next();
 });
+app.post("/api/account/android/google", express.json({ limit: "8kb", inflate: false }));
+app.use("/api", express.json({ limit: "2kb" }));
 
 const { permanentRooms, profileFor, participantAttributes } = mountAccounts(app, {
-  origin, originFor, clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, databaseFile: SOFA_PROFILE_DB,
+  origin, originFor, clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET,
+  androidClientId: GOOGLE_ANDROID_CLIENT_ID, databaseFile: SOFA_PROFILE_DB,
 });
 
 app.use("/api/rooms", rateLimit({

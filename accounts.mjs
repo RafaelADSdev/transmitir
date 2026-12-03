@@ -52,7 +52,7 @@ function encodeIcon(pixels) {
   ]);
 }
 
-export function mountAccounts(app, { origin, originFor = () => origin, clientId, clientSecret, databaseFile, oauthClient }) {
+export function mountAccounts(app, { origin, originFor = () => origin, clientId, clientSecret, androidClientId, databaseFile, oauthClient }) {
   function disabled(permanentRooms = null) {
     app.get("/api/account", (_request, response) => response.json({ googleEnabled: false, profile: null }));
     return { permanentRooms, profileFor: () => undefined, participantAttributes: () => undefined };
@@ -94,6 +94,11 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
       code TEXT,
       expires INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS android_google_attempts (
+      hash TEXT PRIMARY KEY,
+      nonce TEXT NOT NULL,
+      expires INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS app_links (
       sessionHash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE,
       hash TEXT NOT NULL UNIQUE,
@@ -125,9 +130,11 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
   const saveSession = db.prepare("INSERT INTO sessions(hash, subject, expires) VALUES (?, ?, ?)");
   const forgetAttempt = db.prepare("DELETE FROM google_attempts WHERE hash = ? RETURNING verifier, nonce, code, expires");
   const saveAttempt = db.prepare("INSERT INTO google_attempts VALUES (?, ?, ?, ?, ?)");
+  const saveAndroidAttempt = db.prepare("INSERT INTO android_google_attempts VALUES (?, ?, ?)");
+  const takeAndroidAttempt = db.prepare("DELETE FROM android_google_attempts WHERE hash = ? AND expires > ? RETURNING nonce");
   const saveGoogleProfile = db.prepare(`
     INSERT INTO profiles(subject, displayName) VALUES (?, ?)
-    ON CONFLICT(subject) DO UPDATE SET displayName = excluded.displayName
+    ON CONFLICT(subject) DO UPDATE SET displayName = COALESCE(NULLIF(excluded.displayName, ''), profiles.displayName)
   `);
   const updateColor = db.prepare("UPDATE profiles SET color = ? WHERE subject = ?");
   const updateFigureColor = db.prepare("UPDATE profiles SET figureColor = ? WHERE subject = ?");
@@ -140,7 +147,8 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     WHERE a.hash = ? AND a.expires > ? AND s.expires > ?
   `);
   const removeLink = db.prepare("DELETE FROM app_links WHERE hash = ?");
-  const cleanup = ["sessions", "google_attempts", "app_links"].map(table => db.prepare(`DELETE FROM ${table} WHERE expires <= ?`));
+  const cleanup = ["sessions", "google_attempts", "android_google_attempts", "app_links"]
+    .map(table => db.prepare(`DELETE FROM ${table} WHERE expires <= ?`));
   const cleanExpired = () => {
     try {
       const now = Date.now();
@@ -173,6 +181,24 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
   }
   function setSession(response, value) {
     response.cookie(sessionCookie, value, { ...cookieOptions, maxAge: sessionLifetime });
+  }
+  async function verifyGoogleAccount(idToken, nonce, androidPresenter) {
+    // https://developers.google.com/identity/gsi/web/guides/verify-google-id-token
+    const ticket = await google.verifyIdToken({ idToken, audience: clientId });
+    const account = ticket.getPayload();
+    if (!account || account.nonce !== nonce ||
+        (account.azp !== undefined && account.azp !== clientId && account.azp !== androidPresenter) ||
+        typeof account.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(account.sub)) {
+      return undefined;
+    }
+    return account;
+  }
+  function createGoogleSession(request, account) {
+    const name = typeof account.name === "string" ? account.name.trim().slice(0, 32) : "";
+    return transaction(() => {
+      saveGoogleProfile.run(account.sub, name);
+      return claimSession(request, account.sub);
+    });
   }
   function transaction(action) {
     db.exec("BEGIN IMMEDIATE");
@@ -230,18 +256,9 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     try {
       const { tokens } = await google.getToken({ code, codeVerifier: attempt.verifier, redirect_uri: redirectFor(request) });
       if (!tokens.id_token) return lobby(response, attempt.code, true);
-      const ticket = await google.verifyIdToken({ idToken: tokens.id_token, audience: clientId });
-      const account = ticket.getPayload();
-      if (!account || account.nonce !== attempt.nonce || (account.azp && account.azp !== clientId) ||
-          typeof account.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(account.sub)) {
-        return lobby(response, attempt.code, true);
-      }
-      const name = typeof account.name === "string" ? account.name.trim().slice(0, 32) : "";
-      const value = transaction(() => {
-        saveGoogleProfile.run(account.sub, name);
-        return claimSession(request, account.sub);
-      });
-      setSession(response, value);
+      const account = await verifyGoogleAccount(tokens.id_token, attempt.nonce);
+      if (!account) return lobby(response, attempt.code, true);
+      setSession(response, createGoogleSession(request, account));
       return lobby(response, attempt.code);
     } catch {
       console.warn("Falha na autenticação com Google.");
@@ -255,7 +272,34 @@ export function mountAccounts(app, { origin, originFor = () => origin, clientId,
     }
     next();
   }, limiter(60, 60_000));
-  app.get("/api/account", (request, response) => response.json({ googleEnabled: true, profile: expose(profileFor(request)) }));
+  app.get("/api/account", (request, response) => response.json({
+    googleEnabled: true, ...(androidClientId && { androidGoogleEnabled: true }), profile: expose(profileFor(request)),
+  }));
+
+  if (androidClientId) {
+    app.use("/api/account/android", limiter(24, attemptLifetime));
+    app.post("/api/account/android/challenge", (_request, response) => {
+      const attempt = secret();
+      const nonce = secret();
+      saveAndroidAttempt.run(sha(attempt), nonce, Date.now() + attemptLifetime);
+      return response.json({ clientId, attempt, nonce });
+    });
+    app.post("/api/account/android/google", async (request, response) => {
+      const { attempt, idToken } = request.body ?? {};
+      if (typeof attempt !== "string" || !secretPattern.test(attempt) ||
+          typeof idToken !== "string" || !idToken || idToken.length > 8000) {
+        return response.status(400).json({ error: "O login do Google não pôde ser lido. Tente novamente." });
+      }
+      const rejected = () => response.status(401).json({ error: "Não foi possível confirmar sua conta Google. Tente novamente." });
+      // Keep the nonce in the ID token separate from the secret required to use the attempt.
+      const challenge = takeAndroidAttempt.get(sha(attempt), Date.now());
+      if (!challenge) return rejected();
+      const account = await verifyGoogleAccount(idToken, challenge.nonce, androidClientId).catch(() => undefined);
+      if (!account) return rejected();
+      setSession(response, createGoogleSession(request, account));
+      return response.json({ profile: getProfile.get(account.sub) });
+    });
+  }
 
   function signedIn(request, response, next) {
     response.locals.profile = profileFor(request);
