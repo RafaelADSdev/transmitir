@@ -47,7 +47,7 @@ todo mundo vê todas, e cada espectador escolhe se quer a grade ou uma tela em d
 | 🪟 **Windows 10/11 x64** | [`Sofa-On-Windows-x64.exe`](downloads/Sofa-On-Windows-x64.exe) | ~1 MB, usa o WebView2. Se o SmartScreen avisar, clique em **Mais informações → Executar assim mesmo** (o EXE não tem assinatura de código). |
 | 🤖 **Android 10+** | [`Sofa-On-Android.apk`](downloads/Sofa-On-Android.apk) | Transmite a tela do celular com captura nativa. Pode ser instalado por cima do APK anterior do Piik Grupo. |
 
-O [endereço anterior](https://grupo.srv1113578.stayx.cloud/) continua abrindo as mesmas salas. Convites e códigos funcionam nos dois endereços. Os instaladores de cada versão também ficam em [Releases](https://github.com/RafaelADSdev/transmitir/releases).
+O endereço público é [sofaon.vercuno.com.br](https://sofaon.vercuno.com.br/). Convites antigos encaminham para ele com o mesmo código de sala. Os instaladores de cada versão também ficam em [Releases](https://github.com/RafaelADSdev/transmitir/releases).
 
 Confira a integridade com [`downloads/SHA256SUMS.txt`](downloads/SHA256SUMS.txt):
 
@@ -160,7 +160,7 @@ o compilador de recursos `rc.exe` esteja no `PATH`, ou aponte `RC` para ele.
 cargo build --release --locked --manifest-path desktop/Cargo.toml
 ```
 
-Por padrão o app abre `https://grupo.srv1113578.stayx.cloud/`. Para outro servidor:
+Para selecionar outro servidor:
 
 ```powershell
 .\Sofa-On-Windows-x64.exe --server http://localhost:8093

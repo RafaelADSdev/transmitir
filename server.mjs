@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
@@ -35,6 +36,7 @@ if (APP_SECONDARY_URL) {
 const mediaOrigin = new URL(LIVEKIT_URL).origin;
 const rooms = new RoomServiceClient(LIVEKIT_API_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, { requestTimeout: 5 });
 const app = express();
+const dist = new URL("./dist/", import.meta.url);
 const roomLimits = { emptyTimeout: 300, departureTimeout: 60, maxParticipants: 20 };
 let roomAllocation = Promise.resolve();
 
@@ -171,7 +173,38 @@ app.post("/api/rooms/join", async (request, response) => {
   response.json(await grant(code, room.name, name, participantAttributes(request)));
 });
 
-app.use(express.static(fileURLToPath(new URL("./dist/", import.meta.url)), {
+function publicUrl(request, path) {
+  const target = new URL(origin);
+  target.pathname = path;
+  const query = request.originalUrl.indexOf("?");
+  if (query !== -1) target.search = request.originalUrl.slice(query);
+  return target.href;
+}
+
+app.get(["/", "/index.html", "/privacidade.html"], async (request, response, next) => {
+  if (originFor(request) === origin) return next();
+  const privacy = /^\/privacidade\.html\/?$/i.test(request.path);
+  const file = new URL(privacy ? "privacidade.html" : "index.html", dist);
+  response.vary("Sec-CH-UA").vary("User-Agent").set("Cache-Control", "no-store");
+  const brands = request.get("Sec-CH-UA") ?? "";
+  if (brands.includes('"Microsoft Edge WebView2"')) {
+    return response.set("X-Robots-Tag", "noindex").sendFile(fileURLToPath(file));
+  }
+  if (!/\bEdg\//i.test(request.get("User-Agent") ?? "")) {
+    return response.redirect(308, publicUrl(request, privacy ? "/privacidade.html" : "/"));
+  }
+  // Older WebView2 runtimes can look like Edge without sending a distinct brand.
+  const html = await readFile(file, "utf8");
+  const redirect = `<script src="/legacy-site.js" data-origin="${origin}"></script>`;
+  return response.set("X-Robots-Tag", "noindex").type("html").send(html.replace("<head>", `<head>\n    ${redirect}`));
+});
+
+app.get("/downloads/*file", (request, response, next) => {
+  if (originFor(request) === origin) return next();
+  return response.redirect(308, publicUrl(request, request.path));
+});
+
+app.use(express.static(fileURLToPath(dist), {
   setHeaders(response, path) {
     if (path.endsWith("index.html")) response.setHeader("Cache-Control", "no-cache");
   },

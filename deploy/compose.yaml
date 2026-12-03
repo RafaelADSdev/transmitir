@@ -6,6 +6,7 @@ services:
       HOST: 0.0.0.0
       PORT: '8093'
       APP_URL: https://sofaon.vercuno.com.br
+      # Installed apps keep their original API and WebView sessions on this host.
       APP_SECONDARY_URL: https://grupo.srv1113578.stayx.cloud
       LIVEKIT_URL: wss://grupo.srv1113578.stayx.cloud
       LIVEKIT_API_URL: http://media:7880
@@ -32,15 +33,15 @@ services:
       traefik.http.routers.sofaon-vercuno.entrypoints: websecure
       traefik.http.routers.sofaon-vercuno.tls.certresolver: le
       traefik.http.routers.sofaon-vercuno.service: piik-grupo
-      # The old single-host address now opens the group call (temporary redirect; remove to restore).
+      # Send old browser links straight to the public address.
       traefik.http.routers.piik-legacy.rule: 'Host(`piik.srv1113578.stayx.cloud`)'
       traefik.http.routers.piik-legacy.entrypoints: websecure
       traefik.http.routers.piik-legacy.tls.certresolver: le
       traefik.http.routers.piik-legacy.priority: '1000'
       traefik.http.routers.piik-legacy.service: piik-grupo
       traefik.http.routers.piik-legacy.middlewares: piik-legacy-redirect
-      traefik.http.middlewares.piik-legacy-redirect.redirectregex.regex: '^https?://[^/]+/.*'
-      traefik.http.middlewares.piik-legacy-redirect.redirectregex.replacement: 'https://grupo.srv1113578.stayx.cloud/'
+      traefik.http.middlewares.piik-legacy-redirect.redirectregex.regex: '^https?://[^/]+(/.*)$'
+      traefik.http.middlewares.piik-legacy-redirect.redirectregex.replacement: 'https://sofaon.vercuno.com.br$${1}'
 
   media:
     image: livekit/livekit-server:v1.13.11
