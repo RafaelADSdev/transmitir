@@ -17,6 +17,7 @@ export function useTheme() {
   const [saved, setSaved] = useState(savedTheme);
   const [systemDark, setSystemDark] = useState(() => matchMedia(night).matches);
   const changing = useRef(null);
+  const fadeTimer = useRef(null);
   const theme = saved ?? (systemDark ? "dark" : "light");
 
   useLayoutEffect(() => {
@@ -28,22 +29,40 @@ export function useTheme() {
     const sync = () => setSystemDark(preference.matches);
     sync();
     preference.addEventListener("change", sync);
-    return () => preference.removeEventListener("change", sync);
+    return () => {
+      preference.removeEventListener("change", sync);
+      clearTimeout(fadeTimer.current);
+      document.documentElement.classList.remove("theme-fading");
+    };
   }, []);
 
   function toggle({ currentTarget }) {
+    const root = document.documentElement;
     const inProgress = changing.current;
     const next = (inProgress?.next ?? theme) === "dark" ? "light" : "dark";
     const apply = () => {
       setSaved(next);
       try { localStorage.setItem(themeKey, next); } catch { /* Keep the choice for this session. */ }
     };
+    const fadeColors = () => {
+      clearTimeout(fadeTimer.current);
+      root.classList.add("theme-fading");
+      flushSync(apply);
+      fadeTimer.current = setTimeout(() => root.classList.remove("theme-fading"), 300);
+    };
     if (inProgress) {
       inProgress.clear();
       inProgress.transition.skipTransition();
     }
-    if (inProgress || typeof document.startViewTransition !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      apply();
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      clearTimeout(fadeTimer.current);
+      root.classList.remove("theme-fading");
+      flushSync(apply);
+      return;
+    }
+    if (inProgress || root.classList.contains("theme-fading") || typeof document.startViewTransition !== "function" ||
+        !CSS.supports("selector(::view-transition-new(root))")) {
+      fadeColors();
       return;
     }
 
@@ -51,20 +70,29 @@ export function useTheme() {
     const x = left + width / 2;
     const y = top + height / 2;
     const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    const root = document.documentElement;
     root.style.setProperty("--theme-origin", `${x}px ${y}px`);
     root.style.setProperty("--theme-radius", `${radius}px`);
     root.classList.add("theme-changing");
 
-    const transition = document.startViewTransition(() => {
-      if (changing.current?.transition === transition) flushSync(apply);
-    });
-    const clear = () => {
-      if (changing.current?.transition !== transition) return;
-      changing.current = null;
+    const resetReveal = () => {
       root.classList.remove("theme-changing");
       root.style.removeProperty("--theme-origin");
       root.style.removeProperty("--theme-radius");
+    };
+    let transition;
+    try {
+      transition = document.startViewTransition(() => {
+        if (changing.current?.transition === transition) flushSync(apply);
+      });
+    } catch {
+      resetReveal();
+      fadeColors();
+      return;
+    }
+    const clear = () => {
+      if (changing.current?.transition !== transition) return;
+      changing.current = null;
+      resetReveal();
     };
     changing.current = { transition, next, clear };
     void transition.ready.catch(() => {});
