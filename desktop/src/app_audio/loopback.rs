@@ -68,6 +68,7 @@ pub fn scan_apps() -> Option<Catalog> {
     }
     let _snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
     let mut catalogue = Catalog::default();
+    let mut discord_processes = HashSet::new();
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
@@ -78,11 +79,19 @@ pub fn scan_apps() -> Option<Catalog> {
     loop {
         let pid = entry.th32ProcessID;
         catalogue.parents.insert(pid, entry.th32ParentProcessID);
-        if sounds.contains(&pid) {
-            let name = String::from_utf16_lossy(&entry.szExeFile)
-                .trim_end_matches('\0')
-                .to_owned();
-            let id = name.to_lowercase();
+        let name_end = entry
+            .szExeFile
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(entry.szExeFile.len());
+        let name = String::from_utf16_lossy(&entry.szExeFile[..name_end]);
+        let id = name.to_lowercase();
+        if matches!(
+            id.as_str(),
+            "discord.exe" | "discordptb.exe" | "discordcanary.exe" | "discorddevelopment.exe"
+        ) {
+            discord_processes.insert(pid);
+        } else if sounds.contains(&pid) {
             if !matches!(id.as_str(), "" | "msedgewebview2.exe" | "svchost.exe") {
                 let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
                 if !handle.is_null() {
@@ -102,9 +111,24 @@ pub fn scan_apps() -> Option<Catalog> {
             }
         }
         if unsafe { Process32NextW(snapshot, &mut entry) } == 0 {
-            return Some(catalogue);
+            break;
         }
     }
+
+    // WASAPI includes child processes, so neither Discord's ancestors nor its descendants are safe to open.
+    let parents = &catalogue.parents;
+    let discord_ancestors: HashSet<_> = discord_processes
+        .iter()
+        .flat_map(|&pid| ancestors(pid, parents))
+        .collect();
+    catalogue.apps.retain(|_, app| {
+        app.processes.retain(|process| {
+            !discord_ancestors.contains(&process.pid)
+                && !ancestors(process.pid, parents).any(|pid| discord_processes.contains(&pid))
+        });
+        !app.processes.is_empty()
+    });
+    Some(catalogue)
 }
 
 fn ancestors(pid: u32, parents: &HashMap<u32, u32>) -> impl Iterator<Item = u32> + '_ {
@@ -116,11 +140,13 @@ fn ancestors(pid: u32, parents: &HashMap<u32, u32>) -> impl Iterator<Item = u32>
 
 pub fn open_apps(
     catalogue: &Catalog,
-    apps: &[String],
+    apps: Option<&[String]>,
     mut previous: Vec<Loopback>,
 ) -> (Vec<Loopback>, bool) {
-    let (selected, excluded): (Vec<_>, Vec<_>) =
-        catalogue.apps.iter().partition(|(id, _)| apps.contains(id));
+    let (selected, excluded): (Vec<_>, Vec<_>) = catalogue
+        .apps
+        .iter()
+        .partition(|(id, _)| apps.is_none_or(|apps| apps.contains(id)));
     let selected: Vec<_> = selected
         .into_iter()
         .flat_map(|(_, app)| &app.processes)
@@ -135,8 +161,9 @@ pub fn open_apps(
         .map(|process| process.pid)
         .filter(|pid| !blocked.contains(pid))
         .collect();
-    let mut incomplete =
-        apps.iter().any(|id| !catalogue.apps.contains_key(id)) || eligible.len() != selected.len();
+    let mut incomplete = apps
+        .is_some_and(|apps| apps.iter().any(|id| !catalogue.apps.contains_key(id)))
+        || eligible.len() != selected.len();
     let mut opened = Vec::new();
     for process in selected {
         // Including a parent's tree already includes its child; skip duplicate capture.

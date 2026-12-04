@@ -105,7 +105,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut builder = WebViewBuilder::new_with_web_context(&mut context);
     if audio.borrow().is_some() {
         builder = builder.with_initialization_script(
-            "Object.defineProperty(window, 'sofaOnAppAudio', { value: true });",
+            "Object.defineProperty(window, 'sofaOnAppAudio', { value: true });\
+             Object.defineProperty(window, 'sofaOnAppAudioExcludesDiscord', { value: true });",
         );
     }
     let webview = builder
@@ -185,7 +186,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                     app_audio::Output::Confirm { id, apps } => {
                         let awaiting = audio.borrow().as_ref().is_some_and(|bridge| bridge.awaiting(id));
                         if !awaiting { return; }
-                        let allowed = app_audio::confirm_audio(owner);
+                        let allowed = app_audio::confirm_audio(owner, apps.is_none());
                         audio.borrow_mut().as_mut().and_then(|bridge| bridge.authorize(id, apps, allowed))
                     }
                 };

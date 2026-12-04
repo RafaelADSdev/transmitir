@@ -16,6 +16,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
+import android.media.AudioAttributes
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
@@ -60,11 +61,13 @@ import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.TrackPublication
 import io.livekit.android.room.track.VideoTrack
 import io.livekit.android.room.track.screencapture.ScreenCaptureParams
+import livekit.org.webrtc.ScreenCapturerAndroid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1365,9 +1368,22 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val microphone = local.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack ?: return
-            val screen = local.getTrackPublication(Track.Source.SCREEN_SHARE)?.track
+            val screen = local.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
+            val projection = (screen?.capturer as? ScreenCapturerAndroid)?.mediaProjection
             val capture = try {
-                ScreenAudioCapturer.createFromScreenShareTrack(screen)
+                projection?.let { activeProjection ->
+                    val discordUid = try {
+                        packageManager.getPackageUid("com.discord", 0)
+                    } catch (_: PackageManager.NameNotFoundException) {
+                        null
+                    }
+                    ScreenAudioCapturer(activeProjection) { config ->
+                        config.addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                        config.addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        config.addMatchingUsage(AudioAttributes.USAGE_GAME)
+                        if (discordUid != null) config.excludeUid(discordUid)
+                    }
+                }
             } catch (_: SecurityException) {
                 null
             }

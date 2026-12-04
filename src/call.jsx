@@ -311,6 +311,7 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
   const online = room.state === ConnectionState.Connected;
   const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia);
   const canChooseApps = canShare && canFilterAppAudio();
+  const excludeDiscord = window.sofaOnAppAudioExcludesDiscord === true;
   // Like Discord: an enlarged screen is the one you hear; in the grid you hear every screen you did not mute.
   const audibleScreens = screens.filter(screen => screen.sound && screen.participant !== local && !mutedScreens.has(screen.key)
     && (!pinned || pinned.kind !== "screen" || pinned.key === screen.key));
@@ -358,7 +359,7 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
     try {
       if (share.current) return await stopShare();
       const chosen = qualityRef.current;
-      const filtered = canChooseApps && filterAudio;
+      const filtered = excludeDiscord || (canChooseApps && filterAudio);
       const capture = await captureScreen(chosen, filtered);
       if (!current.current) {
         capture.getTracks().forEach(track => track.stop());
@@ -375,7 +376,7 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
           capture.removeTrack(track);
         }
         try {
-          appAudio.current = captureAppAudio(selectedApps, setNotice);
+          appAudio.current = captureAppAudio(filterAudio ? selectedApps : null, setNotice);
           capture.addTrack(appAudio.current.track);
         } catch {
           setNotice("O som dos aplicativos não pôde ser iniciado. A tela segue sem som.");
@@ -512,7 +513,7 @@ export function Call({ room, code, roomName, inviteUrl, leave, onReconnect, appe
       </div>
       {senderOpen && <SenderSettings quality={quality} setQuality={setQuality} sharing={sharing}
         appAudio={canChooseApps && <AppAudioSettings enabled={filterAudio} setEnabled={setFilterAudio}
-          selected={selectedApps} sharing={sharing} disabled={working} select={apps => {
+          selected={selectedApps} sharing={sharing} disabled={working} excludeDiscord={excludeDiscord} select={apps => {
             setSelectedApps(apps);
             appAudio.current?.update(apps);
           }} />} />}

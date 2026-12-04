@@ -10,7 +10,7 @@ export function canFilterAppAudio() {
     Boolean(window.chrome?.webview && window.AudioContext);
 }
 
-export function AppAudioSettings({ enabled, setEnabled, selected, select, sharing, disabled }) {
+export function AppAudioSettings({ enabled, setEnabled, selected, select, sharing, disabled, excludeDiscord }) {
   const [result, setResult] = useState(null);
   const request = useRef(null);
   function refresh() {
@@ -34,6 +34,7 @@ export function AppAudioSettings({ enabled, setEnabled, selected, select, sharin
       <input type="checkbox" checked={enabled} disabled={sharing || disabled} onChange={event => setEnabled(event.target.checked)} />
       <span>Escolher os aplicativos com som na transmissão</span>
     </label>
+    {excludeDiscord && <p className="muted">O Discord instalado fica fora do som da transmissão.</p>}
     {enabled && <>
       <p className="muted">Só os aplicativos marcados enviam som. Desmarque um aplicativo para tirá-lo da transmissão.</p>
       <div className="field-head">
